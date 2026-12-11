@@ -1,0 +1,19 @@
+{% extends "base.html" %}{% block body %}
+<h1>Source inventory</h1><p class="muted">Official cms.gov documents. Within a series the latest publication supersedes earlier ones. Re-ingesting changed content creates a new version and keeps the old one.</p>
+<table class="srcs"><tr><th>#</th><th>Title</th><th>Type</th><th>PY</th><th>Version</th><th>Status</th><th>Published</th><th>Passages</th><th>SHA-256</th><th>Source</th></tr>
+{% for d in rows %}{% set st = effective_status(d) %}<tr class="{% if st=='superseded' %}superseded{% endif %}"><td>{{ d.id }}</td><td>{{ d.title }}<div class="muted small">series {{ d.series }}</div></td><td>{{ FAMILY_LABELS[d.family] }}</td><td>{{ d.payment_year or '' }}</td>
+<td>{{ d.version_label }} v{{ d.version_no }}</td><td><span class="badge s-{{ st }}">{{ st }}</span>{% if d.sup_title %}<div class="small muted">by #{{ d.superseded_by }}</div>{% endif %}</td>
+<td>{{ d.published_date or '' }}</td><td>{{ d.n_pass }}</td><td class="mono" title="{{ d.sha256 }}">{{ d.sha256[:12] }}…</td>
+<td><a href="{{ d.source_url }}" target="_blank">cms.gov</a>{% if d.member_path %}<div class="small muted">{{ d.member_path.split('/')[-1][:40] }}</div>{% endif %} · <a href="/files/{{ d.id }}" target="_blank">cached</a></td></tr>{% endfor %}</table>
+<details class="card"><summary>Add or re-ingest a source</summary>
+<form method="post" action="/sources" class="grid">
+<label>cms.gov URL (https only)<input name="source_url" required placeholder="https://www.cms.gov/files/document/...pdf"></label>
+<label>Member path inside zip (optional; nested zips joined with !)<input name="member_path"></label>
+<label>Series key<input name="series" required placeholder="rate-notice-py2028"></label>
+<label>Title<input name="title" required></label>
+<label>Type<select name="family">{% for k,v in FAMILY_LABELS.items() %}<option value="{{k}}">{{v}}</option>{% endfor %}</select></label>
+<label>Version label<input name="version_label" required placeholder="Advance Notice"></label>
+<label>Issued status<select name="issued_status"><option>advance</option><option>final</option><option>memo</option><option>draft</option></select></label>
+<label>Payment year<input name="payment_year" inputmode="numeric"></label>
+<label>Published date (YYYY-MM-DD)<input name="published_date"></label>
+<div><button>Ingest</button></div></form></details>{% endblock %}

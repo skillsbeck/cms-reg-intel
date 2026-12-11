@@ -1,0 +1,6 @@
+{% extends "base.html" %}{% block body %}
+<h1>Findings</h1><div class="tabs">{% for s in ['', 'draft','submitted','rejected','approved'] %}<a class="{% if status==s %}on{% endif %}" href="/findings{% if s %}?status={{s}}{% endif %}">{{ s or 'all' }}</a>{% endfor %}</div>
+<table><tr><th>ID</th><th>Title</th><th>Status</th><th>Effective</th><th>Citations</th><th>Analyst</th><th>Reviewer</th><th>Rework</th></tr>
+{% for f in rows %}<tr><td>RI-{{ '%04d'|format(f.id) }}</td><td><a href="/findings/{{ f.id }}">{{ f.title }}</a></td><td><span class="badge f-{{ f.status }}">{{ f.status }}</span></td>
+<td>{{ f.effective_date }}</td><td>{{ f.n_cit }}</td><td>{{ f.analyst }}</td><td>{{ f.reviewer or '' }}</td><td>{{ f.rework_count }}</td></tr>
+{% else %}<tr><td colspan="8" class="muted">None.</td></tr>{% endfor %}</table>{% endblock %}

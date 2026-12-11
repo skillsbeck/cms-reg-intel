@@ -1,0 +1,9 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{% block title %}CMS Regulatory Intelligence{% endblock %}</title><link rel="stylesheet" href="/static/style.css"></head>
+<body><header><div class="wrap bar"><a class="brand" href="/">CMS Regulatory Intelligence <span>prototype</span></a>
+{% if user %}<nav><a href="/">Search</a><a href="/findings">Findings</a><a href="/sources">Sources</a><a href="/metrics">Metrics</a><a href="/export.xlsx">Export approved (.xlsx)</a>
+<span class="who">{{ user.name }} · {{ user.role }} · <a href="/logout">switch</a></span></nav>{% endif %}</div></header>
+<main class="wrap">{% if err %}<div class="flash err">{{ err }}</div>{% endif %}{% if msg %}<div class="flash ok">{{ msg }}</div>{% endif %}
+{% block body %}{% endblock %}</main>
+<footer class="wrap">Official cms.gov sources only · No PHI · Extractive: every summary sentence is a verbatim quote · Compliance approves all findings · Nothing is implemented automatically</footer>
+</body></html>

@@ -1,0 +1,31 @@
+{
+ "title": "CMS Regulatory Intelligence Assistant (prototype)",
+ "type": ["app"],
+ "goal": "Let Risk Adjustment analysts ask a question across a curated, versioned set of official CMS documents, get ranked cited passages with effective dates and applicability, draft a finding, and route it through compliance approval into an Excel work-item export.",
+ "success": "An analyst can go from a question (e.g. 'What is the PY2027 normalization factor for CMS-HCC?') to a compliance-approved finding with page-level citations in under 10 minutes, and every citation opens to the exact source passage.",
+ "users": "RA analysts (draft findings) and compliance reviewers (approve/reject); a handful of people on one local web app with role chosen at sign-in, no PHI.",
+ "must_have": [
+  {"item": "Source inventory: register official CMS documents (URL, title, doc family, payment year, version label, published date, status) and ingest PDF/HTML into page-level passages", "accept": "Run the ingest command on the seed inventory; the Sources page lists each document with its family, PY, version, status, SHA-256 and passage count > 0."},
+  {"item": "Versioning: re-ingesting a changed file creates a new version and keeps the old one; status is one of draft/advance, final, superseded", "accept": "Ingest an Advance Notice and the matching Rate Announcement for the same PY; both appear, the Advance Notice shows as superseded-by the final."},
+  {"item": "Seed corpus covers Advance/Rate Notices, CMS-HCC model software/mappings, and RA HPMS memos from cms.gov only", "accept": "Sources page shows at least one document in each of the three families, every URL host is cms.gov."},
+  {"item": "Question search returns ranked passages with citation (doc, version, page), effective date and applicability tags", "accept": "Ask 'normalization factor PY2027'; top results come from the PY2027 Rate Announcement, each shows doc title, version, page number and a link that opens the PDF at that page."},
+  {"item": "Filters: payment year, doc family, status (default excludes superseded)", "accept": "Filter to status=superseded off; no superseded passage appears. Toggle it on; the Advance Notice passage appears flagged 'superseded'."},
+  {"item": "Extractive draft finding: analyst selects passages, tool pre-fills summary (quoted sentences), effective date, applicability and impact fields; no generated text", "accept": "Select 3 passages, click Draft; every sentence in the summary is a verbatim quote with its citation, and the analyst can edit every field before submitting."},
+  {"item": "Two-step approval: analyst submits, compliance approves or rejects with a required reason; only approved findings become work items", "accept": "As analyst, submit a finding; as reviewer, reject without a reason: blocked. Reject with a reason: finding returns to analyst. Approve: it appears in the work-item list."},
+  {"item": "Audit trail with timestamps for draft, submit, approve/reject, edit", "accept": "Open a finding's history: each action shows user, role, timestamp and old/new status."},
+  {"item": "Metrics page: time to approved assessment, citation accuracy, material omissions, rework count", "accept": "After one approved and one rejected-then-approved finding, metrics show median hours-to-approval, rework=1, and reviewer-marked citation accuracy and omissions."},
+  {"item": "Excel export of approved findings as work items", "accept": "Click Export; the .xlsx opens with one row per approved finding: ID, title, requirement text, effective date, applicability, citations, approver, approved date."}
+ ],
+ "nice_to_have": ["Side-by-side diff of two versions of one document family/PY", "LLM summarization plug-in point behind a feature flag", "Saved searches / watch list for new CMS postings"],
+ "out_of_scope": ["PHI or member-level data", "Automatic implementation or code changes from findings", "LLM-generated summaries in this version", "Jira/Linear integration", "SSO / real authentication"],
+ "constraints": ["Python + SQLite, runs locally, no external services beyond fetching cms.gov", "Only official cms.gov sources in the corpus", "Compliance retains interpretation authority: the tool never marks anything approved on its own"],
+ "assumptions": [
+  {"text": "Retrieval is BM25 keyword search (SQLite FTS5); no embeddings, since no model service is in scope.", "from": "No LLM yet", "risk": "med"},
+  {"text": "Roles are picked at sign-in (analyst/reviewer) with a name, no passwords; fine for a local prototype.", "from": "inferred", "risk": "low"},
+  {"text": "Effective date and applicability are extracted by rules (payment year, 'effective', dates, model version, plan type keywords incl. PACE/ESRD) and always editable by the analyst.", "from": "inferred", "risk": "med"},
+  {"text": "Seed inventory is a small curated set (roughly 6-10 documents) I pick from cms.gov; your team replaces it with the official inventory.", "from": "u-material", "risk": "med"},
+  {"text": "Citation accuracy and material omissions are recorded by the reviewer at approval time (per-citation correct/incorrect, omission yes/no with note).", "from": "inferred", "risk": "med"}
+ ],
+ "reject_if": ["A citation points to a page that does not contain the quoted text", "Any non-cms.gov source in the corpus", "A finding reaches the export without reviewer approval", "Summary contains text not quoted from a source"],
+ "open_risks": ["cms.gov URLs move; inventory needs an owner and periodic link check", "Some CMS ZIPs (model software) contain SAS/Excel, not prose; only their release notes/PDFs are searchable", "Keyword search will miss paraphrased questions until an embedding or LLM layer is added"]
+}

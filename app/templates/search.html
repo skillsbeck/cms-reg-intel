@@ -1,0 +1,28 @@
+{% extends "base.html" %}{% block body %}
+<form class="search" method="get" action="/">
+<input name="q" value="{{ q }}" placeholder="Ask a question, e.g. PY2027 normalization factor CMS-HCC" autofocus>
+<select name="py"><option value="">All payment years</option>{% for y in years %}<option {% if py==y|string %}selected{% endif %}>{{ y }}</option>{% endfor %}</select>
+<select name="family"><option value="">All document types</option>{% for k,v in FAMILY_LABELS.items() %}<option value="{{k}}" {% if family==k %}selected{% endif %}>{{v}}</option>{% endfor %}</select>
+<label class="inline"><input type="checkbox" name="sup" value="1" {% if sup %}checked{% endif %}> include superseded</label>
+<button>Search</button></form>
+{% if q %}
+<form method="post" action="/findings"><input type="hidden" name="q" value="{{ q }}">
+<div class="toolbar"><span>{{ results|length }} passages{% if not sup %} · superseded versions hidden{% endif %}</span>
+{% if user.role=='analyst' %}<button>Draft finding from selected</button>{% endif %}</div>
+{% for r in results %}
+<article class="result {% if r.status=='superseded' %}superseded{% endif %}">
+<div class="rhead">{% if user.role=='analyst' %}<input type="checkbox" name="pid" value="{{ r.passage_id }}" aria-label="select passage">{% endif %}
+<div><b>{{ r.title }}</b><div class="meta"><span class="badge s-{{ r.status }}">{{ r.status }}</span>
+{{ FAMILY_LABELS[r.family] }} · {{ r.version_label }} v{{ r.version_no }}{% if r.payment_year %} · PY{{ r.payment_year }}{% endif %} · <b>{{ r.loc }}</b> · score {{ r.score }}</div></div></div>
+<p class="snip">{{ r.snippet|hl }}</p>
+<div class="meta">Effective: <b>{{ r.effective_date or '—' }}</b> <span class="muted">({{ r.effective_basis }})</span>
+{% for d,k,s in r.key_dates %}{% if k!='date' %} · {{ k }}: {{ d }}{% endif %}{% endfor %}</div>
+<div class="tags">{% for t in r.tags %}<span class="tag">{{ t }}</span>{% endfor %}</div>
+<div class="links"><a href="/passage/{{ r.passage_id }}">View passage</a>{% if r.file_type=='pdf' %} · <a href="/files/{{ r.doc_id }}#page={{ r.page }}" target="_blank">Open PDF at {{ r.loc }}</a>{% endif %}</div>
+</article>{% else %}<p class="muted">No passages matched. Try different terms; search is keyword (BM25), not semantic.</p>{% endfor %}
+</form>{% else %}
+<section class="card"><h2>How it works</h2><ol><li>Search the versioned corpus of official CMS documents. Superseded versions are hidden by default.</li>
+<li>Select the passages that support a finding and click <b>Draft finding</b>. The summary is built only from verbatim quotes, each with a document, version and page citation.</li>
+<li>Write the requirement (your interpretation, kept separate from the quotes) and submit it. Compliance marks each citation and approves or rejects the finding.</li>
+<li>Approved findings export to Excel as work items.</li></ol></section>{% endif %}
+{% endblock %}

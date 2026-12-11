@@ -1,0 +1,11 @@
+{% extends "base.html" %}{% block body %}
+<h1>Metrics</h1>
+<div class="kpis">
+<div class="kpi"><div class="v">{{ m.median_hours_to_approval if m.median_hours_to_approval is not none else '—' }}</div><div class="l">Median hours to approved assessment</div><div class="s">max {{ m.max_hours_to_approval if m.max_hours_to_approval is not none else '—' }} h · {{ m.approved }} approved</div></div>
+<div class="kpi"><div class="v">{{ '%.0f%%'|format(m.citation_accuracy*100) if m.citation_accuracy is not none else '—' }}</div><div class="l">Citation accuracy</div><div class="s">reviewer-marked correct, {{ m.citations_reviewed }} citations across {{ m.decisions }} decisions</div></div>
+<div class="kpi"><div class="v">{{ m.omission_decisions }}</div><div class="l">Material omissions flagged</div><div class="s">{{ '%.0f%%'|format(m.omission_rate*100) if m.omission_rate is not none else '—' }} of decisions</div></div>
+<div class="kpi"><div class="v">{{ m.rework_total }}</div><div class="l">Rework cycles (reject → resubmit)</div><div class="s">{{ m.findings_with_rework }} findings · {{ '%.0f%%'|format(m.rework_rate*100) if m.rework_rate is not none else '—' }} of submitted</div></div>
+</div>
+<h2>Findings by status</h2><table><tr>{% for k in ['draft','submitted','rejected','approved'] %}<th>{{ k }}</th>{% endfor %}</tr><tr>{% for k in ['draft','submitted','rejected','approved'] %}<td>{{ m.by_status.get(k,0) }}</td>{% endfor %}</tr></table>
+<p class="muted small">Definitions: hours from draft creation to approval; accuracy = correct ÷ reviewed citations over all decisions; omission rate = decisions with a reviewer-flagged material omission ÷ all decisions; rework = resubmissions after rejection.</p>
+{% endblock %}

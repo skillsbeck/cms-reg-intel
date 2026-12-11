@@ -1,0 +1,50 @@
+{% extends "base.html" %}{% block body %}
+{% set editable = user.role=='analyst' and f.status in ['draft','rejected'] %}
+<h1>RI-{{ '%04d'|format(f.id) }} <span class="badge f-{{ f.status }}">{{ f.status }}</span></h1>
+{% if f.status=='rejected' %}<div class="flash err"><b>Rejected by {{ f.reviewer }}:</b> {{ f.reject_reason }}{% if f.omission_flag %}<br><b>Material omission:</b> {{ f.omission_note }}{% endif %}</div>{% endif %}
+<p class="muted">Question: {{ f.question }} · Analyst {{ f.analyst }} · created {{ f.created_at }}{% if f.reviewer %} · reviewer {{ f.reviewer }}{% endif %} · rework cycles {{ f.rework_count }}</p>
+
+<form method="post" action="/findings/{{ f.id }}/edit">
+<div class="grid">
+<label>Title<input name="title" value="{{ f.title }}" {% if not editable %}disabled{% endif %}></label>
+<label>Effective date <small>(suggested by rules — verify)</small><input name="effective_date" value="{{ f.effective_date or '' }}" {% if not editable %}disabled{% endif %}></label>
+<label>Applicability<input name="applicability" value="{{ f.applicability or '' }}" {% if not editable %}disabled{% endif %}></label>
+<label>Impact area<select name="impact_area" {% if not editable %}disabled{% endif %}><option value=""></option>{% for a in IMPACT_AREAS %}<option {% if f.impact_area==a %}selected{% endif %}>{{ a }}</option>{% endfor %}</select></label>
+<label>Severity<select name="severity" {% if not editable %}disabled{% endif %}>{% for s in ['', 'Low','Medium','High'] %}<option {% if f.severity==s %}selected{% endif %}>{{ s }}</option>{% endfor %}</select></label>
+</div>
+
+<h2>Evidence summary <small>verbatim quotes only</small></h2>
+{% for c in cits %}
+<div class="quote {% if c.correct==0 %}bad{% elif c.correct==1 %}good{% endif %}">
+{% if editable %}<textarea name="quote_{{ c.id }}" rows="3">{{ c.quote }}</textarea>
+<label class="inline"><input type="checkbox" name="remove_{{ c.id }}" value="1"> remove</label>
+{% else %}<blockquote>“{{ c.quote }}”</blockquote>{% endif %}
+<div class="cite">— {{ c.title }} [{{ c.version_label }} v{{ c.version_no }}{% if c.superseded_by %}, <b class="warn">SUPERSEDED</b>{% endif %}], <b>{{ c.loc }}</b> ·
+<a href="/passage/{{ c.passage_id }}?hl={{ quote_plus(c.quote) }}" target="_blank">view passage</a>{% if c.file_type=='pdf' %} · <a href="/files/{{ c.doc_id }}#page={{ c.page }}" target="_blank">open PDF {{ c.loc }}</a>{% endif %}
+· <a href="{{ c.source_url }}" target="_blank">cms.gov source</a> · <span class="ok-t">quote verified in source ✓</span>
+{% if c.correct==1 %} · reviewer: correct{% elif c.correct==0 %} · reviewer: <b>incorrect</b>{% endif %}</div></div>
+{% else %}<p class="muted">No citations.</p>{% endfor %}
+{% if editable %}<details><summary>Add a quote from another passage</summary>
+<div class="grid"><label>Passage ID<input name="new_passage_id" inputmode="numeric"></label><label>Exact quote (must appear verbatim)<textarea name="new_quote" rows="2"></textarea></label></div></details>{% endif %}
+
+<h2>Requirement <small>analyst interpretation — not a quote; compliance decides</small></h2>
+<textarea name="requirement_text" rows="5" {% if not editable %}disabled{% endif %} placeholder="What must change, for which product/process, by when.">{{ f.requirement_text or '' }}</textarea>
+{% if editable %}<div class="actions"><button>Save</button><button name="then_submit" value="1" class="primary">Save &amp; submit for compliance review</button></div>{% endif %}
+</form>
+
+{% if user.role=='reviewer' and f.status=='submitted' %}
+<section class="card review"><h2>Compliance review</h2>
+<form method="post" action="/findings/{{ f.id }}/decide">
+<p>Mark each citation:</p>
+{% for c in cits %}<div class="mark">#{{ loop.index }} {{ c.loc }} — “{{ c.quote[:90] }}{% if c.quote|length>90 %}…{% endif %}”
+<label class="inline"><input type="radio" name="cit_{{ c.id }}" value="1" required> correct</label>
+<label class="inline"><input type="radio" name="cit_{{ c.id }}" value="0"> incorrect</label></div>{% endfor %}
+<label class="inline"><input type="checkbox" name="omission" value="1"> Material omission (a relevant requirement is missing)</label>
+<label>Omission note<input name="omission_note"></label>
+<label>Reason (required to reject)<textarea name="reason" rows="2"></textarea></label>
+<div class="actions"><button name="decision" value="rejected" class="danger">Reject</button><button name="decision" value="approved" class="primary">Approve</button></div>
+</form></section>{% endif %}
+
+<h2>History</h2><table><tr><th>At (UTC)</th><th>User</th><th>Role</th><th>Action</th><th>Status</th><th>Detail</th></tr>
+{% for h in hist %}<tr><td>{{ h.at }}</td><td>{{ h.user }}</td><td>{{ h.role }}</td><td>{{ h.action }}</td><td>{{ h.from_status or '' }}{% if h.to_status and h.to_status!=h.from_status %} → {{ h.to_status }}{% endif %}</td><td>{{ h.detail or '' }}</td></tr>{% endfor %}</table>
+{% endblock %}

@@ -1,0 +1,6 @@
+{% extends "base.html" %}{% block body %}
+<h1>{{ doc.title }}</h1>
+<p class="meta"><span class="badge s-{{ status }}">{{ status }}</span> {{ doc.version_label }} v{{ doc.version_no }} · <b>{{ p.loc }}</b> · passage {{ p.id }} ·
+{% if doc.file_type=='pdf' %}<a href="/files/{{ doc.id }}#page={{ p.page }}" target="_blank">open PDF at {{ p.loc }}</a> · {% endif %}<a href="{{ doc.source_url }}" target="_blank">cms.gov source</a></p>
+{% for s in same %}<div class="passage {% if s.id==p.id %}focus{% endif %}"><div class="small muted">passage {{ s.id }}</div>{{ s.text|hl(hl if s.id==p.id else None) }}</div>{% endfor %}
+{% endblock %}

@@ -1,0 +1,226 @@
+"""Acceptance tests mapped to spec.json must-haves and reject_if lines.
+
+Runs against a temporary copy of the ingested database (run `python -m app.ingest` first).
+    python -m pytest -q tests
+"""
+import io
+import os
+import shutil
+import sqlite3
+import tempfile
+from urllib.parse import urlparse
+
+import pytest
+
+SRC = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data")
+TMP = tempfile.mkdtemp()
+shutil.copytree(SRC, TMP, dirs_exist_ok=True)
+os.environ["CRIA_DATA"] = TMP
+
+from fastapi.testclient import TestClient  # noqa: E402
+from openpyxl import load_workbook  # noqa: E402
+
+from app import extract, ingest, workflow  # noqa: E402
+from app.db import connect  # noqa: E402
+from app.main import app  # noqa: E402
+
+Q = "normalization factor PY2027"
+
+
+def client(name, role):
+    c = TestClient(app)
+    c.post("/login", data={"name": name, "role": role}, follow_redirects=False)
+    return c
+
+
+@pytest.fixture(scope="module")
+def con():
+    return connect()
+
+
+ANA, REV = {"name": "Ana", "role": "analyst"}, {"name": "Rex", "role": "reviewer"}
+
+
+# 1 source inventory -------------------------------------------------------------
+def test_inventory_listed_with_metadata(con):
+    rows = con.execute("SELECT d.*, (SELECT COUNT(*) FROM passages p WHERE p.doc_id=d.id) n FROM documents d").fetchall()
+    assert len(rows) >= 10
+    for r in rows:
+        assert r["family"] and r["version_label"] and r["sha256"] and len(r["sha256"]) == 64 and r["n"] > 0
+    html = client("Ana", "analyst").get("/sources").text
+    assert "Advance Notice" in html and "superseded" in html
+
+
+# 2 versioning ---------------------------------------------------------------------
+def test_advance_notice_superseded_by_final(con):
+    adv = con.execute("SELECT * FROM documents WHERE series='rate-notice-py2027' AND version_label='Advance Notice'").fetchone()
+    fin = con.execute("SELECT * FROM documents WHERE series='rate-notice-py2027' AND version_label='Rate Announcement'").fetchone()
+    assert adv["superseded_by"] == fin["id"] and fin["superseded_by"] is None
+
+
+def test_changed_content_creates_new_version_and_keeps_old(con):
+    old = con.execute("SELECT * FROM documents WHERE series='hpms-frailty-2026'").fetchone()
+    import pymupdf
+    pdf = pymupdf.open()
+    pdf.new_page().insert_text((72, 72), "Revised frailty memo text for version test, effective January 1, 2026.")
+    item = dict(series=old["series"], family=old["family"], payment_year=old["payment_year"], title=old["title"],
+                version_label=old["version_label"], issued_status=old["issued_status"], source_url=old["source_url"],
+                published_date="2026-06-20")
+    blob = pdf.tobytes()
+    new_id, action = ingest.ingest_bytes(con, item, blob)
+    assert action == "new_version"
+    rows = con.execute("SELECT * FROM documents WHERE series='hpms-frailty-2026' ORDER BY version_no").fetchall()
+    assert [r["version_no"] for r in rows] == [1, 2]
+    assert rows[0]["superseded_by"] == new_id and rows[1]["superseded_by"] is None
+    # same bytes again -> unchanged
+    assert ingest.ingest_bytes(con, item, blob)[1] == "unchanged"
+
+
+# 3 seed coverage + cms.gov only (reject_if) ------------------------------------
+def test_three_families_and_cms_only(con):
+    fams = {r[0] for r in con.execute("SELECT DISTINCT family FROM documents")}
+    assert {"rate_notice", "model_software", "hpms_memo"} <= fams
+    for (u,) in con.execute("SELECT source_url FROM documents"):
+        assert urlparse(u).hostname in ("www.cms.gov", "cms.gov")
+
+
+def test_non_cms_source_rejected():
+    with pytest.raises(ingest.IngestError):
+        ingest.check_source("https://example.com/2027-announcement.pdf")
+    with pytest.raises(ingest.IngestError):
+        ingest.check_source("http://www.cms.gov/files/document/x.pdf")  # https only
+
+
+# 4 search with citations ---------------------------------------------------------
+def test_search_ranks_py2027_announcement_with_page_links(con):
+    from app.search import search
+    res = search(con, Q)
+    assert res, "no results"
+    top = res[:3]
+    assert any("CY 2027" in r["title"] and r["version_label"] == "Rate Announcement" for r in top)
+    for r in res:
+        assert r["loc"] and r["version_label"] and r["effective_date"] is not None
+    html = client("Ana", "analyst").get("/", params={"q": Q}).text
+    assert "#page=" in html and "Open PDF at p." in html
+
+
+def test_citation_page_contains_passage_text(con):
+    """reject_if: a citation points to a page that does not contain the quoted text."""
+    import pymupdf
+    from app.search import search
+    for r in search(con, Q, limit=10):
+        if r["file_type"] != "pdf":
+            continue
+        doc = con.execute("SELECT local_path FROM documents WHERE id=?", (r["doc_id"],)).fetchone()
+        text = con.execute("SELECT text FROM passages WHERE id=?", (r["passage_id"],)).fetchone()[0]
+        with pymupdf.open(doc[0]) as d:
+            raw = d[r["page"] - 1].get_text("blocks")
+            page_text = extract.norm(" ".join(b[4].replace("-\n", "-") for b in raw))
+        assert text[:120] in page_text
+
+
+# 5 filters ---------------------------------------------------------------------------
+def test_superseded_filter(con):
+    from app.search import search
+    default = search(con, "normalization factor", payment_year=2027, family="rate_notice", limit=50)
+    assert default and all(r["status"] != "superseded" for r in default)
+    allv = search(con, "normalization factor", payment_year=2027, family="rate_notice", include_superseded=True, limit=50)
+    assert any(r["status"] == "superseded" and r["version_label"] == "Advance Notice" for r in allv)
+
+
+# 6 extractive draft ------------------------------------------------------------------
+def _draft(con):
+    from app.search import search
+    pids = [r["passage_id"] for r in search(con, Q)[:3]]
+    return workflow.create_draft(con, ANA, Q, pids)
+
+
+def test_draft_is_verbatim_and_editable(con):
+    fid = _draft(con)
+    cits = workflow.citations(con, fid)
+    assert cits
+    for c in cits:
+        assert c["quote"] in c["passage_text"]  # reject_if: text not quoted from a source
+    c0 = cits[0]
+    with pytest.raises(workflow.WorkflowError):
+        workflow.update(con, ANA, fid, {}, [(c0["id"], c0["quote"] + " and CMS also said something else")])
+    trimmed = c0["quote"][: max(20, len(c0["quote"]) // 2)]
+    workflow.update(con, ANA, fid, {"title": "Edited", "effective_date": "January 1, 2027",
+                                    "requirement_text": "Apply PY2027 normalization factor."}, [(c0["id"], trimmed)])
+    f = workflow.get(con, fid)
+    assert f["title"] == "Edited" and f["requirement_text"]
+
+
+# 7 two-step approval, 8 audit, 9 metrics, 10 export --------------------------------
+def test_full_lifecycle_metrics_and_export(con):
+    fid = _draft(con)
+    workflow.update(con, ANA, fid, {"requirement_text": "Update RAF normalization to PY2027 factor.",
+                                    "impact_area": "RA model / RAF calculation"}, [])
+    # unapproved never exported
+    data, n_before = __import__("app.export", fromlist=["build"]).build(con)
+    workflow.submit(con, ANA, fid)
+    cits = workflow.citations(con, fid)
+    marks = {c["id"]: True for c in cits}
+    with pytest.raises(workflow.WorkflowError):  # analyst cannot decide
+        workflow.decide(con, ANA, fid, "approved", marks, False, "", "")
+    with pytest.raises(workflow.WorkflowError):  # self-review blocked
+        workflow.decide(con, {"name": "ana", "role": "reviewer"}, fid, "approved", marks, False, "", "")
+    with pytest.raises(workflow.WorkflowError):  # reject needs reason
+        workflow.decide(con, REV, fid, "rejected", marks, False, "", "")
+    bad = dict(marks)
+    bad[cits[0]["id"]] = False
+    workflow.decide(con, REV, fid, "rejected", bad, True, "Missing RxHCC factor", "First citation is context, not the factor.")
+    assert workflow.get(con, fid)["status"] == "rejected"
+    export_mod = __import__("app.export", fromlist=["build"])
+    assert export_mod.build(con)[1] == n_before  # rejected not exported
+    workflow.submit(con, ANA, fid)
+    assert workflow.get(con, fid)["rework_count"] == 1
+    workflow.decide(con, REV, fid, "approved", {c["id"]: True for c in workflow.citations(con, fid)}, False, "", "")
+    f = workflow.get(con, fid)
+    assert f["status"] == "approved" and f["reviewer"] == "Rex"
+
+    acts = [r["action"] for r in con.execute("SELECT action FROM audit WHERE finding_id=? ORDER BY id", (fid,))]
+    assert acts[0] == "draft_created" and "submitted" in acts and "rejected" in acts and "resubmitted" in acts and acts[-1] == "approved"
+    for r in con.execute("SELECT * FROM audit WHERE finding_id=?", (fid,)):
+        assert r["user"] and r["role"] and r["at"]
+
+    from app.metrics import compute
+    m = compute(con)
+    assert m["rework_total"] >= 1 and m["median_hours_to_approval"] is not None
+    assert m["citation_accuracy"] is not None and m["citation_accuracy"] < 1 and m["omission_decisions"] >= 1
+
+    resp = client("Rex", "reviewer").get("/export.xlsx")
+    assert resp.status_code == 200
+    wb = load_workbook(io.BytesIO(resp.content))
+    ws = wb["Work items"]
+    headers = [c.value for c in ws[1]]
+    for h in ("Work item ID", "Title", "Requirement (approved interpretation)", "Effective date", "Applicability",
+              "Citations", "Approver", "Approved (UTC)"):
+        assert h in headers
+    ids = [r[0] for r in ws.iter_rows(min_row=2, values_only=True)]
+    assert f"RI-{fid:04d}" in ids
+    approved = {f"RI-{r[0]:04d}" for r in con.execute("SELECT id FROM findings WHERE status='approved'")}
+    assert set(ids) == approved  # reject_if: unapproved finding in export
+
+
+def test_web_flow_end_to_end():
+    ana, rex = client("Wendy", "analyst"), client("Carl", "reviewer")
+    html = ana.get("/", params={"q": Q}).text
+    import re
+    pids = re.findall(r'name="pid" value="(\d+)"', html)[:2]
+    r = ana.post("/findings", data={"q": Q, "pid": pids}, follow_redirects=False)
+    fid = int(r.headers["location"].split("/findings/")[1].split("?")[0])
+    page = ana.get(f"/findings/{fid}").text
+    assert "quote verified in source" in page
+    r = ana.post(f"/findings/{fid}/edit", data={"requirement_text": "Req", "effective_date": "January 1, 2027",
+                                                "then_submit": "1"}, follow_redirects=False)
+    assert "Submitted" in r.headers["location"]
+    page = rex.get(f"/findings/{fid}").text
+    cids = re.findall(r'name="cit_(\d+)"', page)
+    r = rex.post(f"/findings/{fid}/decide", data={"decision": "rejected", **{f"cit_{c}": "1" for c in set(cids)}},
+                 follow_redirects=False)
+    assert "err=" in r.headers["location"]  # no reason
+    r = rex.post(f"/findings/{fid}/decide", data={"decision": "approved", **{f"cit_{c}": "1" for c in set(cids)}},
+                 follow_redirects=False)
+    assert "approved" in r.headers["location"]
+    assert "Rework cycles" in rex.get("/metrics").text

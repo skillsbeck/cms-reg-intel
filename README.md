@@ -8,12 +8,15 @@ CMS documents and turns cited evidence into compliance-approved work items. The 
 ```
 pip install -r requirements.txt
 python -m app.ingest                 # fetch + index the sources in inventory.json (cms.gov only)
+python -m app.embed                  # build search vectors (one-time; new documents are embedded on ingest)
 uvicorn app.main:app --port 8000     # open http://localhost:8000
 python -m pytest -q tests            # acceptance tests (run on a temp copy of the database)
 ```
 
 ## Workflow
-1. **Search** (analyst): BM25 keyword search over page-level passages. Filter by payment year, document type and
+1. **Search** (analyst): hybrid search over page-level passages. It combines keyword (BM25) and meaning-based
+   (embedding) results, so a question in your own words can still find the passage. You can also pick
+   keyword-only or meaning-only. Each result shows whether it matched on keywords, meaning, or both. Filter by payment year, document type and
    status. Superseded versions are hidden by default. Every result shows the document, version, page, a rule-based
    effective date (with how it was derived), and applicability tags.
 2. **Draft finding**: pick passages. The evidence summary is built only from verbatim sentences, each with a document,
@@ -40,8 +43,22 @@ python -m pytest -q tests            # acceptance tests (run on a temp copy of t
   Re-ingesting a `(series, version_label)` with changed bytes adds version N+1 and keeps the old one. Every file is
   stored with its SHA-256.
 
+## Meaning-based search
+- Uses a local model (`BAAI/bge-small-en-v1.5` via fastembed/ONNX) with no API calls and no data leaving the machine.
+  The first run downloads it (~130 MB) from Hugging Face into `data/models`. Set `CRIA_EMBED_MODEL` to try another
+  fastembed model.
+- Passages are embedded as short sentence windows (~500 characters) and each passage scores as its best window, so
+  one relevant sentence inside a long passage still counts.
+- Hybrid ranking uses reciprocal-rank fusion (k = 60) of the top 50 keyword and top 50 meaning results, within the
+  same filters.
+- Draft quotes are chosen by meaning plus shared terms, then checked as verbatim, as before.
+- If the model can't load (offline first run, package missing), search falls back to keywords and the page says so.
+- `python -m tests.eval_paraphrase` scores each mode on `tests/paraphrase_eval.json`: 10 questions worded without
+  the documents' own terms.
+
 ## Limits (prototype)
-- Keyword search, not semantic: questions worded differently from the source text can miss.
+- Meaning-based search helps with paraphrases but doesn't understand them. Some questions still miss; see the
+  evaluation numbers. On a slow CPU the first backfill takes ~15 minutes for ~1,500 passages.
 - Effective dates and applicability come from regex rules and always need verifying.
 - Sign-in is a name and role with no password; don't expose the app beyond localhost.
 - No PHI, no LLM-generated text, no automatic implementation.

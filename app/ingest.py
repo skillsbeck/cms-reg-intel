@@ -14,7 +14,7 @@ import urllib.request
 import zipfile
 from urllib.parse import urlparse
 
-from . import extract
+from . import embed, extract
 from .db import DATA_DIR, connect, now
 
 ALLOWED_HOSTS = {"www.cms.gov", "cms.gov"}
@@ -114,6 +114,7 @@ def ingest_bytes(con, item, raw):
         con.execute("INSERT INTO passages_fts(rowid, text) VALUES (?,?)", (pid, text))
     recompute_supersession(con, item["series"])
     con.commit()
+    embed.embed_passages(con, doc_id)  # no-op if the embedding model is unavailable; backfill with `python -m app.embed`
     return doc_id, ("new_version" if prior else "new")
 
 

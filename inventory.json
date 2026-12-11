@@ -48,6 +48,11 @@
      "title": "HPMS memo: RA Overpayment Reporting Module Update and Notification to Resume Submissions",
      "version_label": "Resume notice", "issued_status": "memo", "published_date": "2026-11-13",
      "source_url": "https://www.cms.gov/files/zip/2nd-week-november-9-13-2026-zip.zip",
-     "member_path": "2nd Week of November 9-13, 2026/Risk_Adjustment_Overpayment_Reporting_Module_Update_and_Notification_to_Resume_the_Submission_of_Risk_Adjustment_Related_Overpayment_Reports.pdf"}
+     "member_path": "2nd Week of November 9-13, 2026/Risk_Adjustment_Overpayment_Reporting_Module_Update_and_Notification_to_Resume_the_Submission_of_Risk_Adjustment_Related_Overpayment_Reports.pdf"},
+
+    {"series": "web-risk-adjustment", "family": "model_software", "payment_year": null,
+     "title": "CMS web page: Medicare Advantage Risk Adjustment (model software and related documents index)",
+     "version_label": "Web page", "issued_status": "final", "published_date": null,
+     "source_url": "https://www.cms.gov/medicare/payment/medicare-advantage-rates-statistics/risk-adjustment"}
   ]
 }

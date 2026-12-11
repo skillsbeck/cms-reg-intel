@@ -62,8 +62,18 @@ def ingest_bytes(con, item, raw):
 
     data = open_member(raw, item["member_path"]) if item.get("member_path") else raw
     name = (item.get("member_path") or item["source_url"]).lower()
-    ftype = "docx" if name.endswith(".docx") else "pdf"
-    sha = hashlib.sha256(data).hexdigest()
+    try:
+        ftype = extract.sniff_type(data, name)
+    except ValueError as e:
+        raise IngestError(str(e))
+    published = item.get("published_date")
+    if ftype == "html":
+        # Version HTML on its extracted text, so site-template/navigation changes do not create new versions.
+        chunks, last_mod = extract.html_passages(data)
+        published = published or last_mod
+        sha = hashlib.sha256("\n".join(t for _, _, t in chunks).encode()).hexdigest()
+    else:
+        sha = hashlib.sha256(data).hexdigest()
 
     prior = con.execute(
         "SELECT * FROM documents WHERE series=? AND version_label=? ORDER BY version_no DESC LIMIT 1",
@@ -81,6 +91,8 @@ def ingest_bytes(con, item, raw):
     if ftype == "pdf":
         chunks = list(extract.pdf_passages(local))
         pages = extract.pdf_page_count(local)
+    elif ftype == "html":
+        pages = None
     else:
         chunks = list(extract.docx_passages(local))
         pages = None
@@ -92,7 +104,7 @@ def ingest_bytes(con, item, raw):
                source_url, member_path, published_date, sha256, local_path, file_type, page_count, ingested_at)
            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
         (item["series"], item["family"], item.get("payment_year"), item["title"], item["version_label"], version_no,
-         item["issued_status"], item["source_url"], item.get("member_path"), item.get("published_date"), sha, local,
+         item["issued_status"], item["source_url"], item.get("member_path"), published, sha, local,
          ftype, pages, now()),
     )
     doc_id = cur.lastrowid

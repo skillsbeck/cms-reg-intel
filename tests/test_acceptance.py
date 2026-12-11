@@ -224,3 +224,58 @@ def test_web_flow_end_to_end():
                  follow_redirects=False)
     assert "approved" in r.headers["location"]
     assert "Rework cycles" in rex.get("/metrics").text
+
+
+# HTML ingest ----------------------------------------------------------------------
+PAGE = """<!DOCTYPE html><html><head><title>t</title><script>var tok='SCRIPT_TOKEN';</script></head><body>
+<header>SITE HEADER</header><nav>NAV MENU</nav>
+<main><h1>Risk Adjustment Test Page</h1>
+<p>Medicare Advantage organizations must submit encounter data by January 31, 2027 for the final reconciliation.
+<p>An unclosed paragraph describing RAPS and the CMS-HCC V28 model for PACE organizations in detail.
+<div hidden>HIDDEN COPY</div><h2>ESRD</h2><ul><li>The ESRD model software applies to dialysis enrollees only.</li></ul>
+<div>Page Last Modified: 3/5/2026 10:00 AM</div></main>
+<footer>FOOTER TEXT</footer></body></html>"""
+
+
+def test_html_extraction_skips_chrome_and_keeps_sections():
+    chunks, last_mod = extract.html_passages(PAGE.encode())
+    text = " ".join(t for _, _, t in chunks)
+    for junk in ("SCRIPT_TOKEN", "SITE HEADER", "NAV MENU", "HIDDEN COPY", "FOOTER TEXT"):
+        assert junk not in text
+    assert "submit encounter data by January 31, 2027" in text and "unclosed paragraph" in text
+    assert [loc for _, loc, _ in chunks][0].startswith("sec. 1: Risk Adjustment Test Page")
+    assert any(loc.startswith("sec. 2: ESRD") for _, loc, _ in chunks)
+    assert last_mod == "2026-03-05"
+    assert extract.sniff_type(PAGE.encode(), "page") == "html"
+    with pytest.raises(ValueError):
+        extract.sniff_type(b"\x00\x01binary", "x.bin")
+
+
+def test_html_ingest_versions_on_content_not_template(con):
+    item = dict(series="web-test-page", family="hpms_memo", title="Test HTML page", version_label="Web page",
+                issued_status="final", source_url="https://www.cms.gov/test-page")
+    doc_id, action = ingest.ingest_bytes(con, item, PAGE.encode())
+    d = con.execute("SELECT * FROM documents WHERE id=?", (doc_id,)).fetchone()
+    assert action == "new" and d["file_type"] == "html" and d["published_date"] == "2026-03-05"
+    # template / nav / script change only -> unchanged
+    retemplated = PAGE.replace("NAV MENU", "NEW NAV").replace("SCRIPT_TOKEN", "OTHER_TOKEN")
+    assert ingest.ingest_bytes(con, item, retemplated.encode())[1] == "unchanged"
+    # content change -> new version, old superseded
+    edited = PAGE.replace("January 31, 2027", "February 28, 2027").replace("3/5/2026", "4/1/2026")
+    new_id, action = ingest.ingest_bytes(con, item, edited.encode())
+    assert action == "new_version"
+    assert con.execute("SELECT superseded_by FROM documents WHERE id=?", (doc_id,)).fetchone()[0] == new_id
+    # searchable, quotable, served sandboxed
+    from app.search import search
+    hits = [r for r in search(con, "submit encounter data February 2027") if r["doc_id"] == new_id]
+    assert hits and hits[0]["loc"].startswith("sec. 1")
+    fid = workflow.create_draft(con, ANA, "encounter data deadline", [hits[0]["passage_id"]])
+    assert all(c["quote"] in c["passage_text"] for c in workflow.citations(con, fid))
+    r = client("Ana", "analyst").get(f"/files/{new_id}")
+    assert r.status_code == 200 and r.headers["content-security-policy"] == "sandbox"
+
+
+def test_seeded_cms_html_page(con):
+    d = con.execute("SELECT * FROM documents WHERE file_type='html' AND series='web-risk-adjustment'").fetchone()
+    assert d and urlparse(d["source_url"]).hostname == "www.cms.gov" and d["published_date"]
+    assert con.execute("SELECT COUNT(*) FROM passages WHERE doc_id=?", (d["id"],)).fetchone()[0] > 0

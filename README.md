@@ -29,6 +29,11 @@ python -m pytest -q tests            # acceptance tests (run on a temp copy of t
 - `inventory.json` is the seed list: PY2026 and PY2027 Advance Notices and Rate Announcements, the CMS-HCC V28 model
   software descriptions (PY2026 midyear/final, PY2027 initial) and four HPMS risk adjustment memos. Replace it with
   the team's official inventory.
+- Supported formats: PDF (cited by page), DOCX (cited by paragraph range) and HTML pages (cited by section, e.g.
+  `sec. 2: Related Links`). The file type comes from the content, not the URL. HTML text is taken from the page's
+  `<main>` element, with scripts, navigation, header, footer and hidden elements left out. An HTML page with no
+  `published_date` takes its "Page Last Modified" date. HTML is versioned on its extracted text, so template or menu
+  changes don't create a new version. Cached pages are served with a `sandbox` CSP, so scripts never run.
 - Only `https://www.cms.gov` URLs are accepted, including after redirects. Files inside zips are addressed as
   `member_path`, with nested zips joined by `!`.
 - `series` groups the versions of one publication line, and the latest publication in a series supersedes the rest.
@@ -40,7 +45,7 @@ python -m pytest -q tests            # acceptance tests (run on a temp copy of t
 - Effective dates and applicability come from regex rules and always need verifying.
 - Sign-in is a name and role with no password; don't expose the app beyond localhost.
 - No PHI, no LLM-generated text, no automatic implementation.
-- `.docx` model-software descriptions are cited by paragraph range (they have no page numbers).
+- Most CMS risk adjustment HTML pages are link indexes with little prose; the key guidance is in the linked files.
 
 ## Layout
 `app/ingest.py` fetch/version/index · `app/extract.py` chunking, dates, tags · `app/search.py` retrieval ·

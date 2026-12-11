@@ -76,6 +76,115 @@ def docx_passages(path):
         yield None, f"para {start}-{len(paras)}", cur
 
 
+# ---------------------------------------------------------------- html
+from html.parser import HTMLParser  # noqa: E402
+
+_SKIP = {"script", "style", "noscript", "svg", "nav", "header", "footer", "form", "button", "template", "iframe"}
+_VOID = {"br", "hr", "img", "input", "meta", "link", "area", "base", "col", "embed", "source", "track", "wbr"}
+_BLOCK = {"p", "div", "li", "ul", "ol", "table", "tr", "td", "th", "section", "article", "main", "aside", "dd", "dt",
+          "dl", "blockquote", "pre", "figure", "figcaption", "caption", "br", "hr"}
+_HEAD = {"h1", "h2", "h3", "h4", "h5", "h6"}
+LAST_MODIFIED = re.compile(r"Page Last Modified:\s*(\d{1,2})/(\d{1,2})/(\d{4})", re.I)
+
+
+class _HTMLText(HTMLParser):
+    """Collects (heading, [blocks]) sections from page text, skipping scripts and site chrome."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.skip, self.skip_tag = 0, None
+        self.sections = [["", []]]  # [heading, blocks]
+        self.buf, self.in_head = [], False
+
+    def _flush(self):
+        text = norm("".join(self.buf))
+        self.buf = []
+        if not text:
+            return
+        if self.in_head:
+            self.sections.append([text, []])
+        else:
+            self.sections[-1][1].append(text)
+
+    def handle_starttag(self, tag, attrs):
+        if self.skip_tag:  # inside a skipped element: only count nesting of the same tag
+            if tag == self.skip_tag:
+                self.skip += 1
+            return
+        if tag in _VOID:
+            if tag in _BLOCK:
+                self._flush()
+            return
+        if tag in _SKIP or ("hidden", None) in attrs or ("aria-hidden", "true") in attrs:
+            self.skip_tag, self.skip = tag, 1
+            return
+        if tag in _HEAD:
+            self._flush()
+            self.in_head = True
+        elif tag in _BLOCK:
+            self._flush()
+
+    def handle_endtag(self, tag):
+        if self.skip_tag:
+            if tag == self.skip_tag:
+                self.skip -= 1
+                if not self.skip:
+                    self.skip_tag = None
+            return
+        if tag in _HEAD:
+            self._flush()
+            self.in_head = False
+        elif tag in _BLOCK:
+            self._flush()
+
+    def handle_data(self, data):
+        if not self.skip_tag:
+            self.buf.append(data)
+
+
+def _main_region(html):
+    """Prefer the <main> element (CMS pages wrap content in it); fall back to <body>, then the whole page."""
+    for rx in (r"(?is)<main\b.*?</main>", r"(?is)<body\b.*?</body>"):
+        m = re.search(rx, html)
+        if m:
+            return m.group(0)
+    return html
+
+
+def html_passages(data):
+    """Return ([(None, 'sec. N: heading', text)], last_modified 'YYYY-MM-DD' or None) from HTML bytes."""
+    html = data.decode("utf-8", errors="replace") if isinstance(data, bytes) else data
+    p = _HTMLText()
+    p.feed(_main_region(html))
+    p.close()
+    p._flush()
+    out, n = [], 0
+    for heading, blocks in p.sections:
+        if heading:
+            blocks = [heading] + blocks
+        texts = [t for t in chunk_blocks(blocks) if len(t) >= 40]
+        if not texts:
+            continue
+        n += 1
+        label = f"sec. {n}" + (f": {heading[:50]}" if heading else "")
+        out.extend((None, label, t) for t in texts)
+    m = LAST_MODIFIED.search(re.sub(r"<[^>]+>", " ", html))
+    last_mod = f"{m.group(3)}-{int(m.group(1)):02d}-{int(m.group(2)):02d}" if m else None
+    return out, last_mod
+
+
+def sniff_type(data, name=""):
+    """pdf | docx | html, from content first, then the file name."""
+    head = data[:2048].lstrip().lower()
+    if data[:5] == b"%PDF-":
+        return "pdf"
+    if data[:2] == b"PK" and name.endswith(".docx"):
+        return "docx"
+    if head.startswith((b"<!doctype html", b"<html")) or b"<html" in head or name.endswith((".html", ".htm")):
+        return "html"
+    raise ValueError(f"unsupported file type for {name or 'source'} (expected PDF, DOCX or HTML)")
+
+
 # ---------------------------------------------------------------- sentences
 _SENT = re.compile(r"(?<=[.;:!?])\s+(?=[A-Z(\"“•])")
 

@@ -226,10 +226,12 @@ def file(doc_id: int):
     d = db().execute("SELECT * FROM documents WHERE id=?", (doc_id,)).fetchone()
     if not d:
         return Response(status_code=404)
-    mt = "application/pdf" if d["file_type"] == "pdf" else \
-        "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    mt = {"pdf": "application/pdf", "html": "text/html; charset=utf-8",
+          "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"}[d["file_type"]]
+    # Cached CMS HTML is shown sandboxed: no scripts, no same-origin access to this app.
+    headers = {"Content-Security-Policy": "sandbox"} if d["file_type"] == "html" else None
     return FileResponse(d["local_path"], media_type=mt, content_disposition_type="inline",
-                        filename=f"doc{doc_id}.{d['file_type']}")
+                        filename=f"doc{doc_id}.{d['file_type']}", headers=headers)
 
 
 # ------------------------------------------------------------------ metrics & export

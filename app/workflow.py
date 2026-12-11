@@ -6,7 +6,7 @@ Rules enforced here, not in the UI:
   * rejection requires a reason; approval requires every citation to be marked;
   * only approved findings are exported (see export.py).
 """
-from . import extract
+from . import embed, extract
 from .db import audit, now
 
 
@@ -51,7 +51,7 @@ def create_draft(con, user, question, passage_ids):
     ).lastrowid
     pos = 0
     for r in rows:
-        for s in extract.best_sentences(r["text"], question or alltext[:200]):
+        for s in pick_quotes(r["text"], question or alltext[:200]):
             q = extract.norm(s)
             if q in r["text"]:
                 con.execute("INSERT INTO citations(finding_id, passage_id, quote, position) VALUES (?,?,?,?)",
@@ -61,6 +61,19 @@ def create_draft(con, user, question, passage_ids):
           f"{len(rows)} passages; effective date basis: {basis}")
     con.commit()
     return fid
+
+
+def pick_quotes(text, question, k=2, max_len=420):
+    """Best k sentences for the question: semantic similarity plus a small bonus for shared terms.
+    Falls back to term overlap alone when no embedding model is available. Returned in document order."""
+    sents = [s if len(s) <= max_len else s[:max_len].rsplit(" ", 1)[0] for s in extract.sentences(text)][:40]
+    sem = embed.sentence_scores(sents, question) if sents else None
+    if sem is None:
+        return extract.best_sentences(text, question, k, max_len)
+    qt = set(extract.terms(question))
+    scored = sorted(((float(sem[i]) + 0.05 * len(qt & set(extract.terms(s))), i) for i, s in enumerate(sents)),
+                    reverse=True)[:k]
+    return [sents[i] for _, i in sorted(scored, key=lambda x: x[1])]
 
 
 def get(con, fid):

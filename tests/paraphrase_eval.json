@@ -1,0 +1,25 @@
+{
+  "_note": "Paraphrased analyst questions that avoid the source documents' own terms. A question counts as answered when a passage matching 'answer' (regex) is in the top k results under default filters (superseded hidden).",
+  "questions": [
+    {"q": "How much are 2027 risk scores cut to offset more thorough diagnosis documentation by private plans compared with traditional Medicare?",
+     "answer": "coding pattern adjustment factor of 5\\.9"},
+    {"q": "Do diagnoses from phone-only visits still count toward payment?",
+     "answer": "audio-only"},
+    {"q": "Which plans get an extra payment based on how impaired their enrollees are in everyday activities?",
+     "answer": "frailty adjustment"},
+    {"q": "When can plans start sending reports of money they were paid in error again?",
+     "answer": "resume (reporting|the submission)"},
+    {"q": "Are drug plan risk scores scaled differently for stand-alone prescription plans than for MA plans that include drug coverage?",
+     "answer": "separate normalization factors for MA-PD"},
+    {"q": "Is CMS moving its scoring program to a different programming language?",
+     "answer": "away from SAS|Python software"},
+    {"q": "Which dates of service feed the scores used in January payments?",
+     "answer": "Initial risk scores are based on diagnoses from"},
+    {"q": "Who do I email with policy questions about next year's model?",
+     "answer": "riskadjustmentpolicy@cms\\.hhs\\.gov"},
+    {"q": "Are diagnoses from medical record reviews that are not tied to a visit still accepted?",
+     "answer": "unlinked CRR"},
+    {"q": "How does CMS decide how much per-person spending will rise each year?",
+     "answer": "updates the growth rates|per capita cost estimates be used"}
+  ]
+}

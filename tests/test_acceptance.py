@@ -14,8 +14,9 @@ import pytest
 
 SRC = os.path.join(os.path.dirname(os.path.dirname(__file__)), "data")
 TMP = tempfile.mkdtemp()
-shutil.copytree(SRC, TMP, dirs_exist_ok=True)
+shutil.copytree(SRC, TMP, dirs_exist_ok=True, ignore=shutil.ignore_patterns("models"))
 os.environ["CRIA_DATA"] = TMP
+os.environ.setdefault("CRIA_MODEL_DIR", os.path.join(SRC, "models"))  # reuse the downloaded model, don't copy it
 
 from fastapi.testclient import TestClient  # noqa: E402
 from openpyxl import load_workbook  # noqa: E402
@@ -279,3 +280,55 @@ def test_seeded_cms_html_page(con):
     d = con.execute("SELECT * FROM documents WHERE file_type='html' AND series='web-risk-adjustment'").fetchone()
     assert d and urlparse(d["source_url"]).hostname == "www.cms.gov" and d["published_date"]
     assert con.execute("SELECT COUNT(*) FROM passages WHERE doc_id=?", (d["id"],)).fetchone()[0] > 0
+
+
+# Embedding search -------------------------------------------------------------------
+from app import embed  # noqa: E402
+
+needs_model = pytest.mark.skipif(not embed.status()["available"], reason="embedding model unavailable")
+
+
+@needs_model
+def test_paraphrased_questions_hybrid_beats_keyword(con):
+    from tests.eval_paraphrase import run
+    _, ranks, summary = run(con)
+    assert summary["hybrid"]["hit@10"] >= 8, ranks
+    assert summary["hybrid"]["hit@10"] > summary["keyword"]["hit@10"], summary
+
+
+@needs_model
+def test_semantic_mode_respects_filters(con):
+    from app.search import search
+    res = search(con, "money paid in error", family="hpms_memo", mode="semantic")
+    assert res and all(r["family"] == "hpms_memo" and r["status"] != "superseded" for r in res)
+    assert all(r["match"] == "semantic" and r["similarity"] is not None for r in res)
+    assert all(r["snippet"] for r in res)
+
+
+@needs_model
+def test_paraphrased_draft_quotes_are_relevant_and_verbatim(con):
+    from app.search import search
+    q = "Do diagnoses from phone-only visits still count toward payment?"
+    top = search(con, q)[:2]
+    fid = workflow.create_draft(con, ANA, q, [r["passage_id"] for r in top])
+    cits = workflow.citations(con, fid)
+    assert all(c["quote"] in c["passage_text"] for c in cits)
+    assert any("audio-only" in c["quote"] for c in cits)
+
+
+@needs_model
+def test_new_documents_are_embedded_on_ingest(con):
+    d = con.execute("SELECT id FROM documents WHERE series='web-test-page' ORDER BY id DESC LIMIT 1").fetchone()
+    if d is None:
+        pytest.skip("HTML ingest test did not run first")
+    n_pass = con.execute("SELECT COUNT(*) FROM passages WHERE doc_id=?", (d[0],)).fetchone()[0]
+    n_emb = con.execute("SELECT COUNT(*) FROM embeddings e JOIN passages p ON p.id=e.passage_id WHERE p.doc_id=?",
+                        (d[0],)).fetchone()[0]
+    assert n_pass and n_emb == n_pass
+
+
+def test_falls_back_to_keyword_without_model(con, monkeypatch):
+    from app import search as s
+    monkeypatch.setattr(s.embed, "status", lambda: {"available": False, "model": "x", "error": "offline"})
+    res = s.search(con, Q, mode="hybrid")
+    assert res and all(r["match"] == "keyword" and r["mode"] == "keyword" for r in res)

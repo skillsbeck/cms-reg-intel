@@ -49,12 +49,22 @@ python -m pytest -q tests            # acceptance tests (run on a temp copy of t
   fastembed model.
 - Passages are embedded as short sentence windows (~500 characters) and each passage scores as its best window, so
   one relevant sentence inside a long passage still counts.
-- Hybrid ranking uses reciprocal-rank fusion (k = 60) of the top 50 keyword and top 50 meaning results, within the
+- Hybrid ranking uses weighted reciprocal-rank fusion (k = 60) of the top 50 keyword and top 50 meaning results, within the
   same filters.
-- Draft quotes are chosen by meaning plus shared terms, then checked as verbatim, as before.
+- **CMS glossary** (`app/glossary.json`): plain-language phrases map to official terms, e.g. "trouble with daily
+  activities" → frailty adjustment, "more thorough documentation than traditional Medicare" → MA coding pattern
+  adjustment. Matched terms are added to both searches and listed on the results page with the phrase that
+  triggered them. Compliance should own and curate this file.
+- When glossary terms were added, hybrid ranking weights keyword ranks 2× meaning ranks
+  (`CRIA_KEYWORD_WEIGHT_GLOSSARY`); otherwise they count equally (`CRIA_KEYWORD_WEIGHT`). Chosen on the main
+  evaluation set only.
+- Draft quotes are chosen by meaning plus shared terms (with glossary terms added), then checked as verbatim, as
+  before.
 - If the model can't load (offline first run, package missing), search falls back to keywords and the page says so.
-- `python -m tests.eval_paraphrase` scores each mode on `tests/paraphrase_eval.json`: 10 questions worded without
-  the documents' own terms.
+- `python -m tests.eval_paraphrase` scores each mode on `tests/paraphrase_eval.json`: 10 tuning questions plus 8
+  held-out questions that were frozen before the glossary was written (`--no-glossary` to compare). Hybrid: correct
+  passage in the top 5 for 10/10 tuning and 7/8 held-out questions. Both sets were written by the same author, so
+  real analyst questions are the true test.
 
 ## Limits (prototype)
 - Meaning-based search helps with paraphrases but doesn't understand them. Some questions still miss; see the

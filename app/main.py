@@ -11,7 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from markupsafe import Markup, escape
 
-from . import embed, export, ingest, metrics, search, workflow
+from . import embed, export, glossary, ingest, metrics, search, workflow
 from .db import connect, effective_status
 
 HERE = os.path.dirname(__file__)
@@ -103,7 +103,7 @@ def home(request: Request, q: str = "", py: str = "", family: str = "", sup: str
     results = search.search(con, q, py or None, family or None, include_superseded=bool(sup), mode=mode) if q else []
     years = [r[0] for r in con.execute("SELECT DISTINCT payment_year FROM documents WHERE payment_year IS NOT NULL ORDER BY 1 DESC")]
     return render(request, "search.html", q=q, py=py, family=family, sup=sup, results=results, years=years,
-                  mode=mode, sem=embed.status())
+                  mode=mode, sem=embed.status(), expansions=glossary.expand(q) if q else [])
 
 
 # ------------------------------------------------------------------ findings

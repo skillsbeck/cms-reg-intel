@@ -9,6 +9,9 @@
 {% if not sem.available %}<div class="flash err">Meaning-based search is off: the embedding model ({{ sem.model }}) could not load, so results use keywords only. {{ sem.error }}</div>{% endif %}
 {% if q %}
 <form method="post" action="/findings"><input type="hidden" name="q" value="{{ q }}">
+{% if expansions %}<div class="expand">Also searched CMS terms:
+{% for e in expansions %}<span class="tag" title="matched “{{ e.trigger }}” in your question">{{ e.term }}</span>{% endfor %}
+<span class="muted small">from the glossary (hover a term to see what triggered it)</span></div>{% endif %}
 <div class="toolbar"><span>{{ results|length }} passages{% if not sup %} · superseded versions hidden{% endif %}</span>
 {% if user.role=='analyst' %}<button>Draft finding from selected</button>{% endif %}</div>
 {% for r in results %}

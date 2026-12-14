@@ -29,3 +29,4 @@ details summary{cursor:pointer;color:var(--blue);margin:8px 0}
 .m-both{background:#e3f4ea;color:var(--ok)}.m-semantic{background:#efe8fb;color:#5b3fa0}.m-keyword{background:var(--blue2);color:var(--blue)}
 .search{grid-template-columns:1fr 120px 190px 140px auto auto}
 @media(max-width:800px){.search{grid-template-columns:1fr}}
+.expand{margin:14px 0 0;font-size:13px;color:var(--mut)}.expand .tag{background:#efe8fb;color:#5b3fa0}

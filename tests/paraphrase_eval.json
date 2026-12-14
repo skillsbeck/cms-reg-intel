@@ -1,25 +1,79 @@
 {
-  "_note": "Paraphrased analyst questions that avoid the source documents' own terms. A question counts as answered when a passage matching 'answer' (regex) is in the top k results under default filters (superseded hidden).",
+  "_note": "Paraphrased analyst questions that avoid the source documents' own terms. A question counts as answered when a passage matching 'answer' (regex) is in the top k results under default filters (superseded hidden). 'heldout' questions were written and frozen before the CMS glossary was built and are never used to tune it; 'questions' include the two misses the glossary was built to fix.",
   "questions": [
-    {"q": "How much are 2027 risk scores cut to offset more thorough diagnosis documentation by private plans compared with traditional Medicare?",
-     "answer": "coding pattern adjustment factor of 5\\.9"},
-    {"q": "Do diagnoses from phone-only visits still count toward payment?",
-     "answer": "audio-only"},
-    {"q": "Which plans get an extra payment based on how impaired their enrollees are in everyday activities?",
-     "answer": "frailty adjustment"},
-    {"q": "When can plans start sending reports of money they were paid in error again?",
-     "answer": "resume (reporting|the submission)"},
-    {"q": "Are drug plan risk scores scaled differently for stand-alone prescription plans than for MA plans that include drug coverage?",
-     "answer": "separate normalization factors for MA-PD"},
-    {"q": "Is CMS moving its scoring program to a different programming language?",
-     "answer": "away from SAS|Python software"},
-    {"q": "Which dates of service feed the scores used in January payments?",
-     "answer": "Initial risk scores are based on diagnoses from"},
-    {"q": "Who do I email with policy questions about next year's model?",
-     "answer": "riskadjustmentpolicy@cms\\.hhs\\.gov"},
-    {"q": "Are diagnoses from medical record reviews that are not tied to a visit still accepted?",
-     "answer": "unlinked CRR"},
-    {"q": "How does CMS decide how much per-person spending will rise each year?",
-     "answer": "updates the growth rates|per capita cost estimates be used"}
+    {
+      "q": "How much are 2027 risk scores cut to offset more thorough diagnosis documentation by private plans compared with traditional Medicare?",
+      "answer": "coding pattern adjustment factor of 5\\.9"
+    },
+    {
+      "q": "Do diagnoses from phone-only visits still count toward payment?",
+      "answer": "audio-only"
+    },
+    {
+      "q": "Which plans get an extra payment based on how impaired their enrollees are in everyday activities?",
+      "answer": "frailty adjustment"
+    },
+    {
+      "q": "When can plans start sending reports of money they were paid in error again?",
+      "answer": "resume (reporting|the submission)"
+    },
+    {
+      "q": "Are drug plan risk scores scaled differently for stand-alone prescription plans than for MA plans that include drug coverage?",
+      "answer": "separate normalization factors for MA-PD"
+    },
+    {
+      "q": "Is CMS moving its scoring program to a different programming language?",
+      "answer": "away from SAS|Python software"
+    },
+    {
+      "q": "Which dates of service feed the scores used in January payments?",
+      "answer": "Initial risk scores are based on diagnoses from"
+    },
+    {
+      "q": "Who do I email with policy questions about next year's model?",
+      "answer": "riskadjustmentpolicy@cms\\.hhs\\.gov"
+    },
+    {
+      "q": "Are diagnoses from medical record reviews that are not tied to a visit still accepted?",
+      "answer": "unlinked CRR"
+    },
+    {
+      "q": "How does CMS decide how much per-person spending will rise each year?",
+      "answer": "updates the growth rates|per capita cost estimates be used"
+    }
+  ],
+  "heldout": [
+    {
+      "q": "Do plans receive more money for members who have trouble bathing, dressing or walking?",
+      "answer": "frailty (adjustment|score|factor)"
+    },
+    {
+      "q": "Is there a legal floor on how much CMS must reduce scores for differences in diagnosis recording?",
+      "answer": "statutory minimum coding pattern adjustment"
+    },
+    {
+      "q": "How much of next year's score is calculated with the newer model versus the older one?",
+      "answer": "blend of 50 percent"
+    },
+    {
+      "q": "Where can I get a non-SAS version of the scoring code?",
+      "answer": "Python software"
+    },
+    {
+      "q": "When do updated mid-year scores start affecting what plans are paid?",
+      "answer": "Midyear risk scores|Midyear model run"
+    },
+    {
+      "q": "Who handles operational questions about the monthly scoring output reports?",
+      "answer": "risk adjustment operations mailbox|riskadjustmentoperations"
+    },
+    {
+      "q": "Is the system for reporting money plans owe back currently shut down?",
+      "answer": "RAOR"
+    },
+    {
+      "q": "Is help with paying for prescriptions checked every month when calculating scores?",
+      "answer": "Low income status is determined on a month-by-month basis"
+    }
   ]
 }

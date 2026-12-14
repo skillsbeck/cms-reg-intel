@@ -6,7 +6,7 @@ Rules enforced here, not in the UI:
   * rejection requires a reason; approval requires every citation to be marked;
   * only approved findings are exported (see export.py).
 """
-from . import embed, extract
+from . import embed, extract, glossary
 from .db import audit, now
 
 
@@ -67,6 +67,9 @@ def pick_quotes(text, question, k=2, max_len=420):
     """Best k sentences for the question: semantic similarity plus a small bonus for shared terms.
     Falls back to term overlap alone when no embedding model is available. Returned in document order."""
     sents = [s if len(s) <= max_len else s[:max_len].rsplit(" ", 1)[0] for s in extract.sentences(text)][:40]
+    phrases = glossary.search_terms(question)
+    if phrases:  # same CMS-term expansion as search, so quotes use the documents' own vocabulary
+        question = f"{question} (CMS terms: {'; '.join(phrases)})"
     sem = embed.sentence_scores(sents, question) if sents else None
     if sem is None:
         return extract.best_sentences(text, question, k, max_len)

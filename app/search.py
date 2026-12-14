@@ -5,19 +5,25 @@ Modes:
   semantic  cosine similarity on local embeddings (finds paraphrases)
   hybrid    reciprocal-rank fusion of both (default)
 """
+import os
 import re
 
-from . import embed, extract
+from . import embed, extract, glossary
 from .db import effective_status
 
 YEAR_TOKEN = re.compile(r"^(?:py|cy)[-]?(\d{4})$")
 MODES = ("hybrid", "keyword", "semantic")
 RRF_K = 60          # standard reciprocal-rank-fusion constant
+# Keyword vs meaning rank weight in hybrid fusion. When glossary phrases were added the keyword list carries exact
+# CMS terminology, so it is weighted up; otherwise both lists count equally. Chosen on paraphrase_eval.json "questions".
+KEYWORD_WEIGHT = float(os.environ.get("CRIA_KEYWORD_WEIGHT", "1.0"))
+KEYWORD_WEIGHT_GLOSSARY = float(os.environ.get("CRIA_KEYWORD_WEIGHT_GLOSSARY", "2.0"))
 CANDIDATES = 50     # per retriever, before fusion
 
 
-def fts_query(q):
-    toks = []
+def fts_query(q, phrases=()):
+    """OR of the question's terms plus any glossary phrases (quoted, so they match as phrases)."""
+    toks = ['"' + re.sub(r"[^\w\s]", " ", p).strip() + '"' for p in phrases]
     for t in extract.terms(q):
         m = YEAR_TOKEN.match(t)
         if m:
@@ -41,9 +47,9 @@ def _filters(payment_year, family, include_superseded):
     return where, args
 
 
-def keyword_hits(con, q, where, args, limit):
+def keyword_hits(con, q, where, args, limit, phrases=()):
     """[(passage_id, bm25 score (higher is better), snippet)]."""
-    match = fts_query(q)
+    match = fts_query(q, phrases)
     if not match:
         return []
     sql = f"""SELECT p.id, bm25(passages_fts) AS score, snippet(passages_fts, 0, '[[', ']]', ' … ', 40) AS snip
@@ -78,24 +84,28 @@ def _semantic_snippet(text, q, rank_sentences=True):
     return snip
 
 
-def search(con, q, payment_year=None, family=None, include_superseded=False, limit=25, mode="hybrid"):
+def search(con, q, payment_year=None, family=None, include_superseded=False, limit=25, mode="hybrid",
+           use_glossary=True):
     if not (q or "").strip():
         return []
     mode = mode if mode in MODES else "hybrid"
     if mode != "keyword" and not embed.status()["available"]:
         mode = "keyword"  # graceful fallback; the UI shows embed.status()
     where, args = _filters(payment_year, family, include_superseded)
-
-    kw = keyword_hits(con, q, where, args, CANDIDATES if mode == "hybrid" else limit) if mode != "semantic" else []
-    sem = semantic_hits(con, q, where, args, CANDIDATES if mode == "hybrid" else limit) if mode != "keyword" else []
+    phrases = glossary.search_terms(q) if use_glossary else []
+    sem_q = f"{q} (CMS terms: {'; '.join(phrases)})" if phrases else q
+    n = CANDIDATES if mode == "hybrid" else limit
+    kw = keyword_hits(con, q, where, args, n, phrases) if mode != "semantic" else []
+    sem = semantic_hits(con, sem_q, where, args, n) if mode != "keyword" else []
     kw_rank = {pid: i for i, (pid, _, _) in enumerate(kw)}
     sem_rank = {pid: i for i, (pid, _) in enumerate(sem)}
     kw_info = {pid: (score, snip) for pid, score, snip in kw}
     sim = dict(sem)
 
     fused = {}
+    kw_w = KEYWORD_WEIGHT_GLOSSARY if phrases else KEYWORD_WEIGHT
     for pid in set(kw_rank) | set(sem_rank):
-        fused[pid] = sum(1 / (RRF_K + 1 + r[pid]) for r in (kw_rank, sem_rank) if pid in r)
+        fused[pid] = sum(w / (RRF_K + 1 + r[pid]) for r, w in ((kw_rank, kw_w), (sem_rank, 1.0)) if pid in r)
     order = sorted(fused, key=lambda p: -fused[p])[:limit]
     if not order:
         return []
@@ -110,7 +120,7 @@ def search(con, q, payment_year=None, family=None, include_superseded=False, lim
         if pid in kw_info:
             snip = kw_info[pid][1]
         else:
-            snip = _semantic_snippet(r["text"], q, rank_sentences=sem_snips < SEMANTIC_SNIPPETS)
+            snip = _semantic_snippet(r["text"], sem_q, rank_sentences=sem_snips < SEMANTIC_SNIPPETS)
             sem_snips += 1
         eff, basis = extract.effective_date(r["text"], r["payment_year"])
         out.append({

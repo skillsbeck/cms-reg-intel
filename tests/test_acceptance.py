@@ -289,11 +289,33 @@ needs_model = pytest.mark.skipif(not embed.status()["available"], reason="embedd
 
 
 @needs_model
-def test_paraphrased_questions_hybrid_beats_keyword(con):
+def test_paraphrased_questions(con):
     from tests.eval_paraphrase import run
     _, ranks, summary = run(con)
-    assert summary["hybrid"]["hit@10"] >= 8, ranks
-    assert summary["hybrid"]["hit@10"] > summary["keyword"]["hit@10"], summary
+    assert summary["hybrid"]["hit@5"] >= 9 and summary["hybrid"]["hit@10"] == 10, ranks
+    _, ranks, held = run(con, which="heldout")
+    assert held["hybrid"]["hit@10"] >= 7, ranks  # questions never used to tune the glossary or weights
+
+
+@needs_model
+def test_glossary_fixes_coding_pattern_and_frailty(con):
+    from app.search import search
+    coding = search(con, "How much are 2027 risk scores cut to offset more thorough diagnosis documentation by "
+                         "private plans compared with traditional Medicare?")[:5]
+    assert any("coding pattern adjustment factor of 5.9" in con.execute(
+        "SELECT text FROM passages WHERE id=?", (r["passage_id"],)).fetchone()[0] for r in coding)
+    frail = search(con, "Which plans get an extra payment based on how impaired their enrollees are in everyday activities?")[:3]
+    assert any("frailty" in r["title"].lower() or "frailty adjustment" in con.execute(
+        "SELECT text FROM passages WHERE id=?", (r["passage_id"],)).fetchone()[0].lower() for r in frail)
+
+
+def test_glossary_is_shown_and_does_not_fire_on_plain_cms_queries():
+    from app import glossary
+    assert glossary.expand(Q) == [] and glossary.expand("2027 Rate Announcement effective date") == []
+    e = glossary.expand("members who need help with bathing")
+    assert [x["term"] for x in e] == ["frailty adjustment"] and e[0]["trigger"]
+    html = client("Ana", "analyst").get("/", params={"q": "members who need help with bathing", "mode": "keyword"}).text
+    assert "Also searched CMS terms" in html and "frailty adjustment" in html
 
 
 @needs_model

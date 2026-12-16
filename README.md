@@ -9,11 +9,15 @@ CMS documents and turns cited evidence into compliance-approved work items. The 
 pip install -r requirements.txt
 python -m app.ingest                 # fetch + index the sources in inventory.json (cms.gov only)
 python -m app.embed                  # build search vectors (one-time; new documents are embedded on ingest)
-uvicorn app.main:app --port 8000     # open http://localhost:8000
+ant auth login                       # or set ANTHROPIC_API_KEY, for chat answers (optional)
+python -m uvicorn app.main:app --port 8000   # open http://localhost:8000
 python -m pytest -q tests            # acceptance tests (run on a temp copy of the database)
 ```
 
 ## Workflow
+0. **Ask** (chat): type a question in your own words and get a written answer with a numbered citation on each
+   statement; each number links to the exact span of the passage it relies on. Follow-up questions re-search, using
+   the previous question as context. See *Chat answers* below.
 1. **Search** (analyst): hybrid search over page-level passages. It combines keyword (BM25) and meaning-based
    (embedding) results, so a question in your own words can still find the passage. You can also pick
    keyword-only or meaning-only. Each result shows whether it matched on keywords, meaning, or both. Filter by payment year, document type and
@@ -27,6 +31,24 @@ python -m pytest -q tests            # acceptance tests (run on a temp copy of t
    incorrect citation or an omission can't be approved.
 4. **Export**: `/export.xlsx` holds approved findings only (Work items, Citations and Audit sheets).
 5. **Metrics**: median hours from draft to approval, citation accuracy, material-omission rate and rework cycles.
+
+## Chat answers
+- Each question runs hybrid search, sends the top 8 passages to Claude (`claude-opus-5-5`, effort `high`) as citable
+  documents, and asks it to answer only from them, to say what the passages don't cover, and to give effective
+  dates, payment years and applicability where stated. The API's citations feature returns the exact text behind
+  each cited statement, so every citation is a verbatim span of a stored passage.
+- Earlier turns go in as context text (last 3), not replayed as assistant messages; the documents are always the ones
+  retrieved for the current question.
+- **Governance**: an answer is a starting point. *Draft finding from this answer* (analysts) builds the evidence
+  summary from the cited spans, re-checked as verbatim, and puts the answer into the *Requirement* field under an
+  "AI-drafted" note. The finding is badged **AI-assisted**, the export has an *AI-assisted requirement* column, and
+  the normal two-step approval applies. Every answer is logged in the audit table with the model and token counts.
+- **Credentials**: `ant auth login` (browser sign-in to a Claude Console account) or an `ANTHROPIC_API_KEY`
+  environment variable, then restart the app. Without them the Ask page says answers are off; everything else works.
+- **What is sent**: the question, up to 3 earlier Q&As, and the retrieved CMS passages (public documents; no PHI).
+  Cost is roughly 5–8k input and 0.5–1.5k output tokens per answer (about $0.03–0.06 at Opus 5.5 list prices).
+- Settings: `CRIA_ANSWER_MODEL`, `CRIA_ANSWER_EFFORT`, `CRIA_ANSWER_PASSAGES`. If Claude declines a question, the API
+  retries it on a fallback model (`fallbacks: "default"`); if that also declines, the page says so.
 
 ## Sources and versioning
 - `inventory.json` is the seed list: PY2026 and PY2027 Advance Notices and Rate Announcements, the CMS-HCC V28 model
@@ -74,9 +96,12 @@ python -m pytest -q tests            # acceptance tests (run on a temp copy of t
   evaluation numbers. On a slow CPU the first backfill takes ~15 minutes for ~1,500 passages.
 - Effective dates and applicability come from regex rules and always need verifying.
 - Sign-in is a name and role with no password; don't expose the app beyond localhost.
-- No PHI, no LLM-generated text, no automatic implementation.
+- No PHI and no automatic implementation. AI-written text appears only in chat answers and, when an analyst
+  chooses, in a finding's Requirement field marked AI-drafted; never in the evidence summary.
+- Chat answers are only as good as the 8 passages retrieved: if search misses the right passage, the answer will
+  say the passages don't cover it (or answer from a weaker one). Check the "Passages searched" list.
 - Most CMS risk adjustment HTML pages are link indexes with little prose; the key guidance is in the linked files.
 
 ## Layout
 `app/ingest.py` fetch/version/index · `app/extract.py` chunking, dates, tags · `app/search.py` retrieval ·
-`app/workflow.py` lifecycle rules · `app/metrics.py` · `app/export.py` · `app/main.py` routes · `tests/`
+`app/answer.py` chat answers · `app/workflow.py` lifecycle rules · `app/metrics.py` · `app/export.py` · `app/main.py` routes · `tests/`

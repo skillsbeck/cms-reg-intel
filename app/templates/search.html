@@ -12,6 +12,8 @@
 {% if expansions %}<div class="expand">Also searched CMS terms:
 {% for e in expansions %}<span class="tag" title="matched “{{ e.trigger }}” in your question">{{ e.term }}</span>{% endfor %}
 <span class="muted small">from the glossary (hover a term to see what triggered it)</span></div>{% endif %}
+<div class="askbar">Want a written answer? <button formaction="/chat" formmethod="post" name="sup" value="{{ sup }}" class="linkbtn">Ask this as a chat question →</button>
+<input type="hidden" name="py" value="{{ py }}"><input type="hidden" name="family" value="{{ family }}"></div>
 <div class="toolbar"><span>{{ results|length }} passages{% if not sup %} · superseded versions hidden{% endif %}</span>
 {% if user.role=='analyst' %}<button>Draft finding from selected</button>{% endif %}</div>
 {% for r in results %}

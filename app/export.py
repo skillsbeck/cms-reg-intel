@@ -33,15 +33,16 @@ def build(con):
         ref = "; ".join(f"{c['title']} [{c['version_label']} v{c['version_no']}], {c['loc']}" for c in cits)
         rows.append([f"RI-{f['id']:04d}", f["title"], f["requirement_text"], f["effective_date"], f["applicability"],
                      f["impact_area"], f["severity"], ref, f["analyst"], f["reviewer"], f["approved_at"],
-                     f["rework_count"]])
+                     f["rework_count"], "yes" if f["ai_assisted"] else "no"])
         for c in cits:
             crow.append([f"RI-{f['id']:04d}", c["title"], f"{c['version_label']} v{c['version_no']}", c["loc"],
                          c["quote"], c["source_url"], "yes" if c["correct"] else "no"])
     ws = wb.active
     ws.title = "Work items"
     _sheet(ws, ["Work item ID", "Title", "Requirement (approved interpretation)", "Effective date", "Applicability",
-                "Impact area", "Severity", "Citations", "Analyst", "Approver", "Approved (UTC)", "Rework cycles"],
-           rows, [12, 40, 60, 16, 30, 18, 10, 60, 14, 14, 20, 8])
+                "Impact area", "Severity", "Citations", "Analyst", "Approver", "Approved (UTC)", "Rework cycles",
+                "AI-assisted requirement"],
+           rows, [12, 40, 60, 16, 30, 18, 10, 60, 14, 14, 20, 8, 10])
     _sheet(wb.create_sheet("Citations"),
            ["Work item ID", "Source document", "Version", "Location", "Verbatim quote", "Source URL", "Reviewer: correct"],
            crow, [12, 50, 22, 12, 80, 50, 10])

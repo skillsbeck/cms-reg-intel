@@ -1,6 +1,6 @@
 {% extends "base.html" %}{% block body %}
 {% set editable = user.role=='analyst' and f.status in ['draft','rejected'] %}
-<h1>RI-{{ '%04d'|format(f.id) }} <span class="badge f-{{ f.status }}">{{ f.status }}</span></h1>
+<h1>RI-{{ '%04d'|format(f.id) }} <span class="badge f-{{ f.status }}">{{ f.status }}</span>{% if f.ai_assisted %}<span class="badge ai" title="The Requirement started from an AI chat answer">AI-assisted</span>{% endif %}</h1>
 {% if f.status=='rejected' %}<div class="flash err"><b>Rejected by {{ f.reviewer }}:</b> {{ f.reject_reason }}{% if f.omission_flag %}<br><b>Material omission:</b> {{ f.omission_note }}{% endif %}</div>{% endif %}
 <p class="muted">Question: {{ f.question }} · Analyst {{ f.analyst }} · created {{ f.created_at }}{% if f.reviewer %} · reviewer {{ f.reviewer }}{% endif %} · rework cycles {{ f.rework_count }}</p>
 

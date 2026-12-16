@@ -14,10 +14,11 @@
   {"item": "Two-step approval: analyst submits, compliance approves or rejects with a required reason; only approved findings become work items", "accept": "As analyst, submit a finding; as reviewer, reject without a reason: blocked. Reject with a reason: finding returns to analyst. Approve: it appears in the work-item list."},
   {"item": "Audit trail with timestamps for draft, submit, approve/reject, edit", "accept": "Open a finding's history: each action shows user, role, timestamp and old/new status."},
   {"item": "Metrics page: time to approved assessment, citation accuracy, material omissions, rework count", "accept": "After one approved and one rejected-then-approved finding, metrics show median hours-to-approval, rework=1, and reviewer-marked citation accuracy and omissions."},
-  {"item": "Excel export of approved findings as work items", "accept": "Click Export; the .xlsx opens with one row per approved finding: ID, title, requirement text, effective date, applicability, citations, approver, approved date."}
+  {"item": "Excel export of approved findings as work items", "accept": "Click Export; the .xlsx opens with one row per approved finding: ID, title, requirement text, effective date, applicability, citations, approver, approved date."},
+  {"item": "Chat answers: Claude answers questions in prose from retrieved passages, with follow-ups (added after v1)", "accept": "Ask a question on the Ask page; each statement in the answer cites a numbered passage, each citation links to a verbatim span of a stored passage, and a follow-up re-searches with the earlier question as context. Drafting a finding from an answer uses the cited spans as quotes and marks the requirement AI-drafted; the export flags it."}
  ],
  "nice_to_have": ["Side-by-side diff of two versions of one document family/PY", "LLM summarization plug-in point behind a feature flag", "Saved searches / watch list for new CMS postings"],
- "out_of_scope": ["PHI or member-level data", "Automatic implementation or code changes from findings", "LLM-generated summaries in this version", "Jira/Linear integration", "SSO / real authentication"],
+ "out_of_scope": ["PHI or member-level data", "Automatic implementation or code changes from findings", "LLM-written text in a finding's evidence summary", "Jira/Linear integration", "SSO / real authentication"],
  "constraints": ["Python + SQLite, runs locally, no external services beyond fetching cms.gov", "Only official cms.gov sources in the corpus", "Compliance retains interpretation authority: the tool never marks anything approved on its own"],
  "assumptions": [
   {"text": "Retrieval is BM25 keyword search (SQLite FTS5); no embeddings, since no model service is in scope.", "from": "No LLM yet", "risk": "med"},
@@ -26,6 +27,6 @@
   {"text": "Seed inventory is a small curated set (roughly 6-10 documents) I pick from cms.gov; your team replaces it with the official inventory.", "from": "u-material", "risk": "med"},
   {"text": "Citation accuracy and material omissions are recorded by the reviewer at approval time (per-citation correct/incorrect, omission yes/no with note).", "from": "inferred", "risk": "med"}
  ],
- "reject_if": ["A citation points to a page that does not contain the quoted text", "Any non-cms.gov source in the corpus", "A finding reaches the export without reviewer approval", "Summary contains text not quoted from a source"],
+ "reject_if": ["A citation points to a page that does not contain the quoted text", "Any non-cms.gov source in the corpus", "A finding reaches the export without reviewer approval", "Summary contains text not quoted from a source", "A chat citation points to text that is not in the cited passage"],
  "open_risks": ["cms.gov URLs move; inventory needs an owner and periodic link check", "Some CMS ZIPs (model software) contain SAS/Excel, not prose; only their release notes/PDFs are searchable", "Keyword search will miss paraphrased questions until an embedding or LLM layer is added"]
 }

@@ -55,7 +55,8 @@ CREATE TABLE IF NOT EXISTS findings (
     reject_reason     TEXT,
     rework_count      INTEGER NOT NULL DEFAULT 0,
     omission_flag     INTEGER,              -- reviewer: material omission found? (latest decision)
-    omission_note     TEXT
+    omission_note     TEXT,
+    ai_assisted       INTEGER NOT NULL DEFAULT 0  -- requirement text started from an AI chat answer
 );
 CREATE TABLE IF NOT EXISTS citations (
     id          INTEGER PRIMARY KEY,
@@ -75,6 +76,27 @@ CREATE TABLE IF NOT EXISTS decisions (     -- one row per reviewer decision, for
     citations_correct INTEGER NOT NULL,
     omission_flag    INTEGER NOT NULL,
     reason           TEXT
+);
+CREATE TABLE IF NOT EXISTS chats (
+    id                 INTEGER PRIMARY KEY,
+    user               TEXT NOT NULL,
+    title              TEXT NOT NULL,
+    payment_year       INTEGER,
+    family             TEXT,
+    include_superseded INTEGER NOT NULL DEFAULT 0,
+    created_at         TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS chat_turns (     -- AI-written answers; never part of a finding's evidence summary
+    id            INTEGER PRIMARY KEY,
+    chat_id       INTEGER NOT NULL REFERENCES chats(id),
+    question      TEXT NOT NULL,
+    answer_json   TEXT NOT NULL,            -- [{text, cites: [{n, pid, quote}]}]
+    sources_json  TEXT NOT NULL,            -- passages sent to the model, numbered as cited
+    model         TEXT,
+    stop_reason   TEXT,
+    input_tokens  INTEGER,
+    output_tokens INTEGER,
+    created_at    TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS audit (
     id          INTEGER PRIMARY KEY,
@@ -101,6 +123,10 @@ def connect(path=None):
     con.row_factory = sqlite3.Row
     con.execute("PRAGMA foreign_keys = ON")
     con.executescript(SCHEMA)
+    cols = {r[1] for r in con.execute("PRAGMA table_info(findings)")}
+    if "ai_assisted" not in cols:  # databases built before chat answers
+        con.execute("ALTER TABLE findings ADD COLUMN ai_assisted INTEGER NOT NULL DEFAULT 0")
+        con.commit()
     return con
 
 

@@ -30,3 +30,11 @@ details summary{cursor:pointer;color:var(--blue);margin:8px 0}
 .search{grid-template-columns:1fr 120px 190px 140px auto auto}
 @media(max-width:800px){.search{grid-template-columns:1fr}}
 .expand{margin:14px 0 0;font-size:13px;color:var(--mut)}.expand .tag{background:#efe8fb;color:#5b3fa0}
+.badge.ai{background:#efe8fb;color:#5b3fa0}
+.askbar{margin:12px 0 0;font-size:14px;color:var(--mut)}.linkbtn{border:0;background:none;color:var(--blue);padding:0;text-decoration:underline}
+.chatform{display:grid;grid-template-columns:1fr 110px 170px auto auto;gap:8px;align-items:center}.chatform textarea{grid-column:1/-1}
+@media(max-width:800px){.chatform{grid-template-columns:1fr}}
+.turn{margin:18px 0}.q{font-weight:600;font-size:16px;margin-bottom:6px}.ans{background:#fff;border:1px solid var(--line);border-left:4px solid #5b3fa0;border-radius:8px;padding:14px 18px;line-height:1.6}
+.ans .lbl{font-size:12px;color:#5b3fa0;font-weight:600;margin-bottom:6px}sup.cn a{text-decoration:none;font-size:11px;margin-left:1px}
+.srclist{font-size:13px;margin:6px 0 0;padding-left:22px}.srclist li{margin:3px 0}.srclist li.cited{font-weight:600}.srclist li .meta{font-weight:400}
+.busy{display:none;color:var(--mut);font-size:13px}form.sending .busy{display:inline}form.sending button{opacity:.5;pointer-events:none}

@@ -63,6 +63,42 @@ def create_draft(con, user, question, passage_ids):
     return fid
 
 
+AI_NOTE = "[AI-drafted from a chat answer: check every statement against the quotes above, then edit or delete this note.]"
+
+
+def create_draft_from_answer(con, user, chat_id, turn, chat_title=None):
+    """Draft from a chat answer: quotes are the spans the answer cited (verbatim, re-checked here);
+    the answer text goes into the Requirement field, marked AI-drafted. The evidence summary stays quote-only."""
+    from . import answer
+    quotes = []
+    for pid, q in answer.cited_quotes(turn):
+        try:
+            quotes.append((pid, verify_quote(con, pid, q)))
+        except WorkflowError:
+            continue
+    if not quotes:
+        raise WorkflowError("This answer has no citations that can be used as verbatim quotes, so it can't seed a finding.")
+    rows = [passage(con, pid) for pid in dict.fromkeys(p for p, _ in quotes)]
+    years = sorted({r["payment_year"] for r in rows if r["payment_year"]})
+    eff, basis = extract.effective_date(rows[0]["text"], years[-1] if years else None)
+    tags = sorted({t for r in rows for t in extract.applicability(r["text"], r["family"])})
+    req = f"{AI_NOTE}\n\n{answer.plain_text(turn['answer'])}"
+    question = turn["question"]
+    if chat_title and not question.startswith(chat_title[:60]):  # follow-ups ("And for ESRD?") need the opening question
+        question = f"{chat_title} / {question}"
+    fid = con.execute(
+        """INSERT INTO findings(title, question, status, effective_date, applicability, analyst, created_at,
+                                requirement_text, ai_assisted) VALUES (?,?,?,?,?,?,?,?,1)""",
+        (question.strip()[:120], question, "draft", eff, ", ".join(tags), user["name"], now(), req),
+    ).lastrowid
+    for pos, (pid, q) in enumerate(quotes):
+        con.execute("INSERT INTO citations(finding_id, passage_id, quote, position) VALUES (?,?,?,?)", (fid, pid, q, pos))
+    audit(con, fid, user["name"], user["role"], "draft_created", None, "draft",
+          f"from chat {chat_id} turn {turn['id']} (model {turn['model']}); {len(quotes)} cited quotes; effective date basis: {basis}")
+    con.commit()
+    return fid
+
+
 def pick_quotes(text, question, k=2, max_len=420):
     """Best k sentences for the question: semantic similarity plus a small bonus for shared terms.
     Falls back to term overlap alone when no embedding model is available. Returned in document order."""

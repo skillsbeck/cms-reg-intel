@@ -1,8 +1,9 @@
-"""Web app: search -> draft finding -> two-step approval -> Excel work items.
+"""Web app: ask / search -> draft finding -> two-step approval -> Excel work items.
 
 Run:  uvicorn app.main:app --port 8000
 """
 import os
+import re
 from urllib.parse import quote_plus
 
 from fastapi import FastAPI, Form, Request
@@ -11,7 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from markupsafe import Markup, escape
 
-from . import embed, export, glossary, ingest, metrics, search, workflow
+from . import answer, embed, export, glossary, ingest, metrics, search, workflow
 from .db import connect, effective_status
 
 HERE = os.path.dirname(__file__)
@@ -33,7 +34,25 @@ def highlight(text, hl=None):
     return Markup(t)
 
 
+def answer_html(segments):
+    """Chat answer -> HTML: escaped text, **bold**, line breaks, and [n] links to the cited passage span."""
+    out = []
+    for seg in segments:
+        t = str(escape(seg["text"]))
+        t = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", t).replace("\n", "<br>")
+        seen = set()
+        for c in seg["cites"]:
+            if c["n"] in seen:
+                continue
+            seen.add(c["n"])
+            href = f"/passage/{c['pid']}?hl={quote_plus(c['quote'])}"
+            t += f'<sup class="cn"><a href="{href}" title="{escape(c["quote"])}">[{c["n"]}]</a></sup>'
+        out.append(t)
+    return Markup("".join(out))
+
+
 tpl.env.filters["hl"] = highlight
+tpl.env.filters["answer_html"] = answer_html
 tpl.env.globals.update(FAMILY_LABELS=FAMILY_LABELS, IMPACT_AREAS=IMPACT_AREAS, quote_plus=quote_plus)
 
 
@@ -104,6 +123,74 @@ def home(request: Request, q: str = "", py: str = "", family: str = "", sup: str
     years = [r[0] for r in con.execute("SELECT DISTINCT payment_year FROM documents WHERE payment_year IS NOT NULL ORDER BY 1 DESC")]
     return render(request, "search.html", q=q, py=py, family=family, sup=sup, results=results, years=years,
                   mode=mode, sem=embed.status(), expansions=glossary.expand(q) if q else [])
+
+
+# ------------------------------------------------------------------ chat answers
+def _chat(con, cid):
+    return con.execute("SELECT * FROM chats WHERE id=?", (cid,)).fetchone()
+
+
+@app.get("/chat", response_class=HTMLResponse)
+def chat_home(request: Request, q: str = "", py: str = "", family: str = "", sup: str = ""):
+    con = db()
+    chats = con.execute("""SELECT c.*, (SELECT COUNT(*) FROM chat_turns t WHERE t.chat_id=c.id) AS n
+                           FROM chats c WHERE user=? ORDER BY id DESC LIMIT 50""", (current_user(request)["name"],)).fetchall()
+    years = [r[0] for r in con.execute("SELECT DISTINCT payment_year FROM documents WHERE payment_year IS NOT NULL ORDER BY 1 DESC")]
+    return render(request, "chat_home.html", chats=chats, years=years, q=q, py=py, family=family, sup=sup, ans=answer.status())
+
+
+@app.post("/chat")
+def chat_new(request: Request, q: str = Form(""), py: str = Form(""), family: str = Form(""), sup: str = Form("")):
+    con = db()
+    user = current_user(request)
+    if not q.strip():
+        return back("/chat", "Type a question.")
+    cid = answer.new_chat(con, user, q, int(py) if py else None, family or None, bool(sup))
+    try:
+        tid = answer.ask(con, user, cid, q, [], int(py) if py else None, family or None, bool(sup))
+    except answer.AnswerError as e:
+        return back(f"/chat/{cid}", e)
+    return RedirectResponse(f"/chat/{cid}#t{tid}", status_code=303)
+
+
+@app.get("/chat/{cid}", response_class=HTMLResponse)
+def chat_show(request: Request, cid: int):
+    con = db()
+    c = _chat(con, cid)
+    if not c:
+        return back("/chat", "Conversation not found.")
+    return render(request, "chat.html", c=c, turns=answer.turns(con, cid), ans=answer.status())
+
+
+@app.post("/chat/{cid}")
+def chat_followup(request: Request, cid: int, q: str = Form("")):
+    con = db()
+    c = _chat(con, cid)
+    if not c:
+        return back("/chat", "Conversation not found.")
+    try:
+        tid = answer.ask(con, current_user(request), cid, q, answer.turns(con, cid),
+                         c["payment_year"], c["family"], bool(c["include_superseded"]))
+    except answer.AnswerError as e:
+        return back(f"/chat/{cid}", e)
+    return RedirectResponse(f"/chat/{cid}#t{tid}", status_code=303)
+
+
+@app.post("/chat/{cid}/turns/{tid}/finding")
+def chat_to_finding(request: Request, cid: int, tid: int):
+    con = db()
+    user = current_user(request)
+    if user["role"] != "analyst":
+        return back(f"/chat/{cid}", "Only analysts draft findings.")
+    turn = next((t for t in answer.turns(con, cid) if t["id"] == tid), None)
+    if not turn:
+        return back(f"/chat/{cid}", "Answer not found.")
+    try:
+        fid = workflow.create_draft_from_answer(con, user, cid, turn, _chat(con, cid)["title"])
+    except workflow.WorkflowError as e:
+        return back(f"/chat/{cid}#t{tid}", e)
+    return back(f"/findings/{fid}", msg="Draft created from the chat answer. The evidence is the cited quotes; the "
+                "Requirement holds the AI answer, marked AI-drafted. Check and edit both before submitting.")
 
 
 # ------------------------------------------------------------------ findings

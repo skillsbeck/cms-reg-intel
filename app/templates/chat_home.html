@@ -1,0 +1,16 @@
+{% extends "base.html" %}{% block body %}
+<h1>Ask</h1>
+{% include "_askform.html" %}
+<form class="chatform" method="post" action="/chat" onsubmit="this.classList.add('sending')">
+<textarea name="q" rows="3" placeholder="Ask in your own words, e.g. How does the PY2027 normalization factor for the CMS-HCC model compare with PY2026?" autofocus required>{{ q }}</textarea>
+<select name="py"><option value="">All years</option>{% for y in years %}<option {% if py==y|string %}selected{% endif %}>{{ y }}</option>{% endfor %}</select>
+<select name="family"><option value="">All types</option>{% for k,v in FAMILY_LABELS.items() %}<option value="{{k}}" {% if family==k %}selected{% endif %}>{{v}}</option>{% endfor %}</select>
+<label class="inline"><input type="checkbox" name="sup" value="1" {% if sup %}checked{% endif %}> include superseded</label>
+<span><button class="primary" {% if not ans.available %}disabled{% endif %}>Ask</button> <span class="busy">Answering… this can take up to a minute.</span></span>
+</form>
+<p class="muted small">Answers are written by {{ ans.model }} from the top passages that search finds, with a numbered citation for each statement. They are a starting point: check them against the cited passages. Compliance makes the interpretation.</p>
+{% if chats %}<h2>Your conversations</h2>
+<table><tr><th>Question</th><th>Turns</th><th>Filters</th><th>Started (UTC)</th></tr>
+{% for c in chats %}<tr><td><a href="/chat/{{ c.id }}">{{ c.title }}</a></td><td>{{ c.n }}</td>
+<td class="small">{{ ('PY' ~ c.payment_year) if c.payment_year else 'All years' }} · {{ FAMILY_LABELS[c.family] if c.family else 'All types' }}{% if c.include_superseded %} · incl. superseded{% endif %}</td><td class="small">{{ c.created_at }}</td></tr>{% endfor %}</table>{% endif %}
+{% endblock %}

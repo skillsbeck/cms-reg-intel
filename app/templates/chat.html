@@ -1,0 +1,21 @@
+{% extends "base.html" %}{% block body %}
+<p class="small"><a href="/chat">← All conversations</a> · Searching {{ ('PY' ~ c.payment_year) if c.payment_year else 'all years' }}, {{ FAMILY_LABELS[c.family] if c.family else 'all document types' }}{% if c.include_superseded %}, including superseded versions{% else %}, superseded versions hidden{% endif %}</p>
+{% include "_askform.html" %}
+{% for t in turns %}
+<section class="turn" id="t{{ t.id }}">
+<div class="q">{{ t.question }}</div>
+<div class="ans"><div class="lbl">AI-written answer · {{ t.model }} · check against the cited passages</div>
+{{ t.answer|answer_html }}</div>
+{% set cited = [] %}{% for s in t.answer %}{% for x in s.cites %}{% if x.n not in cited %}{% set _ = cited.append(x.n) %}{% endif %}{% endfor %}{% endfor %}
+<details {% if loop.last %}open{% endif %}><summary>Passages searched ({{ t.sources|length }}; {{ cited|length }} cited)</summary>
+<ol class="srclist">{% for s in t.sources %}<li value="{{ s.n }}" class="{{ 'cited' if s.n in cited }}">{{ s.title }}
+<span class="meta"><span class="badge s-{{ s.status }}">{{ s.status }}</span>{{ s.version_label }}{% if s.payment_year %} · PY{{ s.payment_year }}{% endif %} · {{ s.loc }} · effective {{ s.effective_date or '—' }} ·
+<a href="/passage/{{ s.pid }}">View passage</a>{% if s.file_type=='pdf' %} · <a href="/files/{{ s.doc_id }}#page={{ s.page }}" target="_blank">PDF {{ s.loc }}</a>{% endif %}</span></li>{% endfor %}</ol></details>
+{% if user.role=='analyst' and cited %}<form method="post" action="/chat/{{ c.id }}/turns/{{ t.id }}/finding"><button title="Evidence = the cited spans, verbatim. Requirement = this answer, marked AI-drafted.">Draft finding from this answer</button></form>{% endif %}
+<p class="muted small">{{ t.input_tokens }} input + {{ t.output_tokens }} output tokens · {{ t.created_at }}</p>
+</section>{% else %}<p class="muted">No answer yet.</p>{% endfor %}
+<form class="chatform" method="post" action="/chat/{{ c.id }}" onsubmit="this.classList.add('sending')">
+<textarea name="q" rows="2" placeholder="{{ 'Ask a follow-up question' if turns else 'Ask again' }}" required>{% if not turns %}{{ c.title }}{% endif %}</textarea>
+<span><button class="primary" {% if not ans.available %}disabled{% endif %}>Ask</button> <span class="busy">Answering… this can take up to a minute.</span></span>
+</form>
+{% endblock %}

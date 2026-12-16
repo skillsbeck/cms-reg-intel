@@ -38,3 +38,4 @@ details summary{cursor:pointer;color:var(--blue);margin:8px 0}
 .ans .lbl{font-size:12px;color:#5b3fa0;font-weight:600;margin-bottom:6px}sup.cn a{text-decoration:none;font-size:11px;margin-left:1px}
 .srclist{font-size:13px;margin:6px 0 0;padding-left:22px}.srclist li{margin:3px 0}.srclist li.cited{font-weight:600}.srclist li .meta{font-weight:400}
 .busy{display:none;color:var(--mut);font-size:13px}form.sending .busy{display:inline}form.sending button{opacity:.5;pointer-events:none}
+.s-guidance{background:var(--blue2);color:var(--blue)}

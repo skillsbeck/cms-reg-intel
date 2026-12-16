@@ -76,6 +76,73 @@ def docx_passages(path):
         yield None, f"para {start}-{len(paras)}", cur
 
 
+def doc_paragraphs(path):
+    """Paragraph text of a legacy Word 97-2003 .doc (CMS model software descriptions use them).
+
+    Reads the main-document text through the piece table (MS-DOC spec): FIB -> Clx in the table stream ->
+    pieces, each either cp1252 ("compressed") or UTF-16LE. Field codes are dropped, field results kept.
+    Pure Python (olefile), so no compiled code for Windows application control to block.
+    """
+    import struct
+
+    import olefile
+
+    with olefile.OleFileIO(path) as ole:
+        wd = ole.openstream("WordDocument").read()
+        flags = struct.unpack_from("<H", wd, 0x0A)[0]
+        table = ole.openstream("1Table" if flags & 0x0200 else "0Table").read()
+    ccp_text = struct.unpack_from("<i", wd, 0x4C)[0]
+    fc_clx, lcb_clx = struct.unpack_from("<II", wd, 0x1A2)
+    clx, i = table[fc_clx:fc_clx + lcb_clx], 0
+    while i < len(clx) and clx[i] == 0x01:  # Prc entries (property modifiers): skip
+        i += 3 + struct.unpack_from("<H", clx, i + 1)[0]
+    if i >= len(clx) or clx[i] != 0x02:
+        raise ValueError("no piece table in .doc")
+    lcb = struct.unpack_from("<I", clx, i + 1)[0]
+    plc = clx[i + 5:i + 5 + lcb]
+    n = (lcb - 4) // 12
+    cps = struct.unpack_from(f"<{n + 1}I", plc, 0)
+    parts = []
+    for k in range(n):
+        start, end = cps[k], min(cps[k + 1], ccp_text)
+        if start >= end:
+            continue
+        fc = struct.unpack_from("<I", plc, 4 * (n + 1) + 8 * k + 2)[0]
+        if fc & 0x40000000:
+            off = (fc & ~0x40000000) // 2
+            parts.append(wd[off:off + end - start].decode("cp1252", "replace"))
+        else:
+            parts.append(wd[fc:fc + 2 * (end - start)].decode("utf-16-le", "replace"))
+    text = "".join(parts)
+    text = re.sub(r"\x13[^\x13\x14\x15]*\x14", "", text)          # field instruction, keep its result
+    text = re.sub(r"\x13[^\x13\x14\x15]*\x15", "", text)          # field with no result
+    text = text.replace("\x15", "").replace("\x07", " | ").replace("\x0b", " ").replace("\x0c", "\r")
+    text = re.sub(r"[\x00-\x08\x0e-\x1f]", "", text)
+    return text.split("\r")
+
+
+def paragraph_chunks(paras):
+    """Yield (None, 'para a-b', text) chunks from a list of paragraphs (Word files have no stable pages)."""
+    cur, start = "", 1
+    for i, p in enumerate(paras, start=1):
+        p = norm(p)
+        if not p:
+            continue
+        if cur and len(cur) + len(p) + 1 > 1400:
+            yield None, f"para {start}-{i - 1}", cur
+            cur, start = p, i
+        else:
+            if not cur:
+                start = i
+            cur = f"{cur} {p}".strip()
+    if cur:
+        yield None, f"para {start}-{len(paras)}", cur
+
+
+def doc_passages(path):
+    yield from paragraph_chunks(doc_paragraphs(path))
+
+
 # ---------------------------------------------------------------- html
 from html.parser import HTMLParser  # noqa: E402
 
@@ -174,15 +241,17 @@ def html_passages(data):
 
 
 def sniff_type(data, name=""):
-    """pdf | docx | html, from content first, then the file name."""
+    """pdf | docx | doc | html, from content first, then the file name."""
     head = data[:2048].lstrip().lower()
     if data[:5] == b"%PDF-":
         return "pdf"
     if data[:2] == b"PK" and name.endswith(".docx"):
         return "docx"
+    if data[:8] == b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" and name.endswith(".doc"):
+        return "doc"
     if head.startswith((b"<!doctype html", b"<html")) or b"<html" in head or name.endswith((".html", ".htm")):
         return "html"
-    raise ValueError(f"unsupported file type for {name or 'source'} (expected PDF, DOCX or HTML)")
+    raise ValueError(f"unsupported file type for {name or 'source'} (expected PDF, Word or HTML)")
 
 
 # ---------------------------------------------------------------- sentences

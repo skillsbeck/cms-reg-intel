@@ -18,9 +18,10 @@ from . import embed, extract
 from .db import DATA_DIR, connect, now
 
 ALLOWED_HOSTS = {"www.cms.gov", "cms.gov"}
-FAMILIES = {"rate_notice", "model_software", "hpms_memo"}
-STATUSES = {"advance", "final", "memo", "draft"}
+FAMILIES = {"rate_notice", "model_software", "hpms_memo", "manual_radv"}
+STATUSES = {"advance", "final", "memo", "draft", "guidance"}
 CACHE = os.path.join(DATA_DIR, "files")
+DOWNLOADS = os.path.join(DATA_DIR, "downloads")  # raw downloads, reused on re-runs unless --refresh
 
 
 class IngestError(ValueError):
@@ -40,6 +41,20 @@ def fetch(url):
         final = r.geturl()
         check_source(final)  # redirects must stay on cms.gov too
         return r.read()
+
+
+def fetch_cached(url, refresh=False):
+    """Download once to data/downloads; weekly HPMS zips hold many memos and are large."""
+    os.makedirs(DOWNLOADS, exist_ok=True)
+    path = os.path.join(DOWNLOADS, hashlib.sha256(url.encode()).hexdigest()[:24])
+    if not refresh and os.path.exists(path):
+        with open(path, "rb") as f:
+            return f.read()
+    data = fetch(url)
+    with open(path + ".part", "wb") as f:
+        f.write(data)
+    os.replace(path + ".part", path)
+    return data
 
 
 def open_member(blob, member_path):
@@ -80,6 +95,11 @@ def ingest_bytes(con, item, raw):
         (item["series"], item["version_label"]),
     ).fetchone()
     if prior and prior["sha256"] == sha:
+        # same file: keep it, but take metadata (title, dates, status) from the inventory, which may have been corrected
+        con.execute("UPDATE documents SET title=?, payment_year=?, issued_status=?, published_date=?, family=? WHERE id=?",
+                    (item["title"], item.get("payment_year"), item["issued_status"], published, item["family"], prior["id"]))
+        recompute_supersession(con, item["series"])
+        con.commit()
         return prior["id"], "unchanged"
     version_no = prior["version_no"] + 1 if prior else 1
 
@@ -92,6 +112,9 @@ def ingest_bytes(con, item, raw):
         chunks = list(extract.pdf_passages(local))
         pages = extract.pdf_page_count(local)
     elif ftype == "html":
+        pages = None
+    elif ftype == "doc":
+        chunks = list(extract.doc_passages(local))
         pages = None
     else:
         chunks = list(extract.docx_passages(local))
@@ -137,17 +160,18 @@ def ingest_item(con, item):
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--inventory", default=os.path.join(os.path.dirname(os.path.dirname(__file__)), "inventory.json"))
+    ap.add_argument("--refresh", action="store_true", help="download every source again (default: reuse data/downloads)")
     args = ap.parse_args(argv)
     con = connect()
     items = json.load(open(args.inventory))["documents"]
     failed = 0
-    zip_cache = {}
+    last_url, raw = None, None
     for item in items:
         try:
             url = item["source_url"]
-            if url not in zip_cache:
-                zip_cache[url] = fetch(url)
-            doc_id, action = ingest_bytes(con, item, zip_cache[url])
+            if url != last_url:  # inventory keeps members of one zip together; hold one download in memory
+                raw, last_url = fetch_cached(url, args.refresh), url
+            doc_id, action = ingest_bytes(con, item, raw)
             n = con.execute("SELECT COUNT(*) FROM passages WHERE doc_id=?", (doc_id,)).fetchone()[0]
             print(f"[{action:11}] #{doc_id:<3} {n:4} passages  {item['title'][:80]}")
         except Exception as e:  # keep going; report at the end

@@ -10,7 +10,7 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS documents (
     id              INTEGER PRIMARY KEY,
     series          TEXT NOT NULL,          -- groups versions of the same publication line
-    family          TEXT NOT NULL,          -- rate_notice | model_software | hpms_memo
+    family          TEXT NOT NULL,          -- rate_notice | model_software | hpms_memo | manual_radv
     payment_year    INTEGER,
     title           TEXT NOT NULL,
     version_label   TEXT NOT NULL,          -- e.g. 'Advance Notice', 'Rate Announcement', 'Initial'

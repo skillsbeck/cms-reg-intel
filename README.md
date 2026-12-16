@@ -51,10 +51,23 @@ python -m pytest -q tests            # acceptance tests (run on a temp copy of t
   retries it on a fallback model (`fallbacks: "default"`); if that also declines, the page says so.
 
 ## Sources and versioning
-- `inventory.json` is the seed list: PY2026 and PY2027 Advance Notices and Rate Announcements, the CMS-HCC V28 model
-  software descriptions (PY2026 midyear/final, PY2027 initial) and four HPMS risk adjustment memos. Replace it with
-  the team's official inventory.
-- Supported formats: PDF (cited by page), DOCX (cited by paragraph range) and HTML pages (cited by section, e.g.
+- `inventory.json` lists 109 cms.gov documents in four families. Replace it with the team's official inventory.
+  - **Rate notices**: Advance Notices and Rate Announcements for PY2023–2027.
+  - **Model software**: the description document of every CMS-HCC (V22, V24, V28), ESRD (V21, V24) and RxHCC (V05,
+    V08) SAS software release for PY2024–2027, initial and midyear/final. Midyear/final supersedes initial for the
+    same model and payment year; ordering uses the file dates inside CMS's zips. The ICD-10 mapping spreadsheets are
+    not ingested.
+  - **HPMS memos**: 48 risk adjustment memos from the HPMS weekly archive, 2024–2026 (implementation memos, data
+    submission deadlines, frailty, encounter data, RxHCC, overpayment reporting and payment-year reruns), dated by the
+    archive week. Memos covering several payment years have no payment year, so they show under "All years".
+  - **Manuals and RADV**: Medicare Managed Care Manual Ch. 7 (Risk Adjustment), PACE Manual Ch. 13 (Payments), the
+    RADV program page, the November 2023 contract-level RADV FAQs, the medical record reviewer guidance and checklist,
+    and the RADV methodology documents. The 2012 methodology and the 2018 FFS adjuster study are superseded by the
+    2023 RADV final rule fact sheet, so they are hidden unless "include superseded" is ticked.
+- Downloads are kept in `data/downloads` and reused on later runs; `python -m app.ingest --refresh` downloads again.
+  Re-running ingest also applies corrected inventory metadata (titles, dates, status) to unchanged files.
+- Supported formats: PDF (cited by page), Word .docx and legacy .doc (cited by paragraph range; .doc is read with
+  pure-Python `olefile`) and HTML pages (cited by section, e.g.
   `sec. 2: Related Links`). The file type comes from the content, not the URL. HTML text is taken from the page's
   `<main>` element, with scripts, navigation, header, footer and hidden elements left out. An HTML page with no
   `published_date` takes its "Page Last Modified" date. HTML is versioned on its extracted text, so template or menu
@@ -80,6 +93,10 @@ python -m pytest -q tests            # acceptance tests (run on a temp copy of t
 - When glossary terms were added, hybrid ranking weights keyword ranks 2× meaning ranks
   (`CRIA_KEYWORD_WEIGHT_GLOSSARY`); otherwise they count equally (`CRIA_KEYWORD_WEIGHT`). Chosen on the main
   evaluation set only.
+- **Year named in the question**: the same rule text repeats in every year's notice, so when a question names a
+  year ("PY2027", "CY 2026", "2025") and no year filter is set, passages from that payment year's documents get one
+  extra top-rank vote in the fusion (`CRIA_YEAR_WEIGHT`, default 1.0). It breaks ties between years without overriding
+  relevance; the search page says which years it favoured.
 - Draft quotes are chosen by meaning plus shared terms (with glossary terms added), then checked as verbatim, as
   before.
 - If the model can't load (offline first run, or NumPy/fastembed missing or blocked, e.g. by Windows Application
@@ -87,13 +104,14 @@ python -m pytest -q tests            # acceptance tests (run on a temp copy of t
   NumPy is only imported when the model loads, so ingest, search, the review workflow and export all run without it;
   skip `python -m app.embed` on such machines.
 - `python -m tests.eval_paraphrase` scores each mode on `tests/paraphrase_eval.json`: 10 tuning questions plus 8
-  held-out questions that were frozen before the glossary was written (`--no-glossary` to compare). Hybrid: correct
-  passage in the top 5 for 10/10 tuning and 7/8 held-out questions. Both sets were written by the same author, so
+  held-out questions that were frozen before the glossary was written (`--no-glossary` to compare). On the expanded
+  109-document corpus, hybrid puts the correct passage in the top 5 for 9/10 tuning and 7/8 held-out questions (it
+  was 10/10 and 7/8 on the original 11 documents; more years of near-identical text make ranking harder). Both sets were written by the same author, so
   real analyst questions are the true test.
 
 ## Limits (prototype)
 - Meaning-based search helps with paraphrases but doesn't understand them. Some questions still miss; see the
-  evaluation numbers. On a slow CPU the first backfill takes ~15 minutes for ~1,500 passages.
+  evaluation numbers. On a slow CPU, building the index takes about 1 second per passage (~5,100 passages in total).
 - Effective dates and applicability come from regex rules and always need verifying.
 - Sign-in is a name and role with no password; don't expose the app beyond localhost.
 - No PHI and no automatic implementation. AI-written text appears only in chat answers and, when an analyst

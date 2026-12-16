@@ -14,6 +14,7 @@
 <span class="muted small">from the glossary (hover a term to see what triggered it)</span></div>{% endif %}
 <div class="askbar">Want a written answer? <button formaction="/chat" formmethod="post" name="sup" value="{{ sup }}" class="linkbtn">Ask this as a chat question →</button>
 <input type="hidden" name="py" value="{{ py }}"><input type="hidden" name="family" value="{{ family }}"></div>
+{% if qyears %}<div class="expand">Favouring {% for y in qyears %}PY{{ y }}{{ ', ' if not loop.last }}{% endfor %} documents because your question names {{ 'that year' if qyears|length==1 else 'those years' }}. Pick a year in the filter to show only one year.</div>{% endif %}
 <div class="toolbar"><span>{{ results|length }} passages{% if not sup %} · superseded versions hidden{% endif %}</span>
 {% if user.role=='analyst' %}<button>Draft finding from selected</button>{% endif %}</div>
 {% for r in results %}

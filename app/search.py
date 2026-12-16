@@ -84,6 +84,15 @@ def _semantic_snippet(text, q, rank_sentences=True):
     return snip
 
 
+YEAR_RE = re.compile(r"\b(?:PY|CY)?\s?(20[1-3]\d)\b", re.I)
+YEAR_WEIGHT = float(os.environ.get("CRIA_YEAR_WEIGHT", "1.0"))
+
+
+def years_in(q):
+    """Payment years named in a question ("PY2027", "CY 2026", "2025"); used to favour those years' documents."""
+    return sorted({int(y) for y in YEAR_RE.findall(q or "")})
+
+
 def search(con, q, payment_year=None, family=None, include_superseded=False, limit=25, mode="hybrid",
            use_glossary=True):
     if not (q or "").strip():
@@ -106,6 +115,16 @@ def search(con, q, payment_year=None, family=None, include_superseded=False, lim
     kw_w = KEYWORD_WEIGHT_GLOSSARY if phrases else KEYWORD_WEIGHT
     for pid in set(kw_rank) | set(sem_rank):
         fused[pid] = sum(w / (RRF_K + 1 + r[pid]) for r, w in ((kw_rank, kw_w), (sem_rank, 1.0)) if pid in r)
+    years = [] if payment_year else years_in(q)
+    if years and fused:
+        # The same rule text repeats in every year's notice; a year named in the question decides between them.
+        # Counts as a top-ranked hit in one more list, so it breaks ties without overriding relevance.
+        ids = list(fused)
+        in_year = {r[0] for r in con.execute(
+            f"SELECT p.id FROM passages p JOIN documents d ON d.id=p.doc_id WHERE p.id IN ({','.join('?' * len(ids))}) "
+            f"AND d.payment_year IN ({','.join('?' * len(years))})", ids + years)}
+        for pid in in_year:
+            fused[pid] += YEAR_WEIGHT / (RRF_K + 1)
     order = sorted(fused, key=lambda p: -fused[p])[:limit]
     if not order:
         return []

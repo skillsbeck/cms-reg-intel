@@ -20,7 +20,8 @@ app = FastAPI(title="CMS Regulatory Intelligence Assistant")
 app.mount("/static", StaticFiles(directory=os.path.join(HERE, "static")), name="static")
 tpl = Jinja2Templates(directory=os.path.join(HERE, "templates"))
 
-FAMILY_LABELS = {"rate_notice": "Advance/Rate Notice", "model_software": "HCC model software", "hpms_memo": "HPMS / RA memo"}
+FAMILY_LABELS = {"rate_notice": "Advance/Rate Notice", "model_software": "HCC model software", "hpms_memo": "HPMS / RA memo",
+                 "manual_radv": "Manual / RADV guidance"}
 IMPACT_AREAS = ["RA model / RAF calculation", "Diagnosis mapping / filtering", "Encounter data / RAPS submission",
                 "Payment reconciliation / sweeps", "Overpayment / RADV", "Reporting / analytics", "No action needed"]
 
@@ -122,7 +123,8 @@ def home(request: Request, q: str = "", py: str = "", family: str = "", sup: str
     results = search.search(con, q, py or None, family or None, include_superseded=bool(sup), mode=mode) if q else []
     years = [r[0] for r in con.execute("SELECT DISTINCT payment_year FROM documents WHERE payment_year IS NOT NULL ORDER BY 1 DESC")]
     return render(request, "search.html", q=q, py=py, family=family, sup=sup, results=results, years=years,
-                  mode=mode, sem=embed.status(), expansions=glossary.expand(q) if q else [])
+                  mode=mode, sem=embed.status(), expansions=glossary.expand(q) if q else [],
+                  qyears=search.years_in(q) if q and not py else [])
 
 
 # ------------------------------------------------------------------ chat answers
@@ -316,7 +318,8 @@ def file(doc_id: int):
     if not d:
         return Response(status_code=404)
     mt = {"pdf": "application/pdf", "html": "text/html; charset=utf-8",
-          "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"}[d["file_type"]]
+          "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+          "doc": "application/msword"}[d["file_type"]]
     # Cached CMS HTML is shown sandboxed: no scripts, no same-origin access to this app.
     headers = {"Content-Security-Policy": "sandbox"} if d["file_type"] == "html" else None
     return FileResponse(d["local_path"], media_type=mt, content_disposition_type="inline",

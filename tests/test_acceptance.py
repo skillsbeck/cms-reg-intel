@@ -383,3 +383,41 @@ def test_runs_without_numpy():
     r = subprocess.run([sys.executable, "-W", "ignore", "-c", code], cwd=os.path.dirname(SRC), env=env,
                        capture_output=True, text=True, timeout=300)
     assert r.returncode == 0 and r.stdout.strip().endswith("ok"), r.stderr[-2000:]
+
+
+# expanded sources (earlier years, all model software, RA memos, manuals and RADV) ---------
+def test_expanded_source_families(con):
+    fams = {r[0] for r in con.execute("SELECT DISTINCT family FROM documents")}
+    assert "manual_radv" in fams
+    years = {r[0] for r in con.execute("SELECT DISTINCT payment_year FROM documents WHERE family='rate_notice'")}
+    assert {2023, 2024, 2025, 2026, 2027} <= years
+    assert con.execute("SELECT COUNT(*) FROM documents WHERE family='hpms_memo'").fetchone()[0] >= 40
+
+
+def test_legacy_word_doc_is_extracted(con):
+    r = con.execute("""SELECT d.*, (SELECT COUNT(*) FROM passages p WHERE p.doc_id=d.id) n FROM documents d
+                       WHERE file_type='doc' AND title LIKE 'ESRD V24 model software%' LIMIT 1""").fetchone()
+    assert r and r["n"] > 0
+    text = " ".join(extract.doc_paragraphs(r["local_path"]))
+    assert "ESRD" in text and "SAS" in text and "\x13" not in text
+    assert client("Ana", "analyst").get(f"/files/{r['id']}").headers["content-type"] == "application/msword"
+
+
+def test_midyear_software_supersedes_initial_and_2023_radv_rule_supersedes_ffs_adjuster(con):
+    ini = con.execute("SELECT * FROM documents WHERE series='model-software-cms-hcc-v28-py2026' AND version_label LIKE 'Initial%'").fetchone()
+    mid = con.execute("SELECT * FROM documents WHERE series='model-software-cms-hcc-v28-py2026' AND version_label LIKE 'Midyear%'").fetchone()
+    assert ini["superseded_by"] == mid["id"] and mid["superseded_by"] is None
+    rows = con.execute("SELECT * FROM documents WHERE series='radv-payment-error-methodology' ORDER BY published_date").fetchall()
+    assert rows[-1]["version_label"] == "2023 final rule fact sheet" and rows[-1]["superseded_by"] is None
+    assert all(r["superseded_by"] == rows[-1]["id"] for r in rows[:-1])
+
+
+def test_unchanged_reingest_refreshes_metadata(con):
+    d = con.execute("SELECT * FROM documents WHERE series='radv-checklist'").fetchone()
+    item = dict(series=d["series"], family=d["family"], payment_year=None, title=d["title"] + " (renamed)",
+                version_label=d["version_label"], issued_status=d["issued_status"], source_url=d["source_url"],
+                published_date="2020-01-01")
+    raw = open(d["local_path"], "rb").read()
+    assert ingest.ingest_bytes(con, item, raw) == (d["id"], "unchanged")
+    r = con.execute("SELECT * FROM documents WHERE id=?", (d["id"],)).fetchone()
+    assert r["title"].endswith("(renamed)") and r["published_date"] == "2020-01-01"

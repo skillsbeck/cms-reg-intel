@@ -2,14 +2,14 @@
 
 Runs fully on this machine (fastembed / ONNX, no API calls). The model is downloaded once from Hugging Face into
 data/models and cached. If the model or package is unavailable, search falls back to keyword-only and says so.
+NumPy and fastembed are imported only when the model loads, so ingest, keyword search and the review workflow run
+on machines where those packages are missing or blocked.
 
     python -m app.embed            # embed any passages that have no vector yet (backfill)
 """
 import os
 import sys
 import threading
-
-import numpy as np
 
 from . import extract
 from .db import DATA_DIR, connect
@@ -34,19 +34,23 @@ _lock = threading.Lock()
 _model = None
 _model_error = None
 _matrix = {}  # cache key -> (ids ndarray, matrix ndarray)
+np = None  # numpy, imported by get_model(); every use below runs only after the model has loaded
 
 
 def get_model():
     """The embedding model, or None (with status() explaining why)."""
-    global _model, _model_error
+    global _model, _model_error, np
     with _lock:
         if _model is None and _model_error is None:
             try:
+                import numpy
                 from fastembed import TextEmbedding
 
+                np = numpy
                 _model = TextEmbedding(MODEL_NAME, cache_dir=MODEL_DIR, threads=os.cpu_count())
-            except Exception as e:  # missing package, no network on first run, bad model name
-                _model_error = f"{type(e).__name__}: {e}"
+            except Exception as e:  # package missing or blocked, no network on first run, bad model name
+                lines = [ln.strip() for ln in str(e).strip().splitlines() if ln.strip()]
+                _model_error = f"{type(e).__name__}: {(lines[-1] if lines else '')[:300]}"
         return _model
 
 

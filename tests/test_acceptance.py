@@ -354,3 +354,32 @@ def test_falls_back_to_keyword_without_model(con, monkeypatch):
     monkeypatch.setattr(s.embed, "status", lambda: {"available": False, "model": "x", "error": "offline"})
     res = s.search(con, Q, mode="hybrid")
     assert res and all(r["match"] == "keyword" and r["mode"] == "keyword" for r in res)
+
+
+def test_runs_without_numpy():
+    """Ingest, keyword search and the workflow must work where NumPy is missing or blocked (e.g. Application Control)."""
+    import subprocess
+    import sys
+    code = (
+        "import sys; sys.modules['numpy'] = None\n"  # any 'import numpy' now raises ImportError
+        "from app import ingest, workflow, export, metrics\n"
+        "from app.db import connect\n"
+        "from app import embed\n"
+        "from app.search import search\n"
+        "from fastapi.testclient import TestClient\n"
+        "from app.main import app\n"
+        "con = connect()\n"
+        "st = embed.status(); assert not st['available'] and 'numpy' in st['error'], st\n"
+        "res = search(con, 'normalization factor PY2027')\n"
+        "assert res and all(r['match'] == 'keyword' for r in res)\n"
+        "fid = workflow.create_draft(con, {'name': 'Ana', 'role': 'analyst'}, 'normalization factor', [res[0]['passage_id']])\n"
+        "assert workflow.citations(con, fid)\n"
+        "c = TestClient(app); c.post('/login', data={'name': 'Ana', 'role': 'analyst'})\n"
+        "html = c.get('/', params={'q': 'normalization factor'}).text\n"
+        "assert 'Meaning-based search is off' in html\n"
+        "print('ok')\n"
+    )
+    env = dict(os.environ, CRIA_DATA=TMP)
+    r = subprocess.run([sys.executable, "-W", "ignore", "-c", code], cwd=os.path.dirname(SRC), env=env,
+                       capture_output=True, text=True, timeout=300)
+    assert r.returncode == 0 and r.stdout.strip().endswith("ok"), r.stderr[-2000:]

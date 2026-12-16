@@ -60,7 +60,10 @@ python -m pytest -q tests            # acceptance tests (run on a temp copy of t
   evaluation set only.
 - Draft quotes are chosen by meaning plus shared terms (with glossary terms added), then checked as verbatim, as
   before.
-- If the model can't load (offline first run, package missing), search falls back to keywords and the page says so.
+- If the model can't load (offline first run, or NumPy/fastembed missing or blocked, e.g. by Windows Application
+  Control), search falls back to keywords and the page says so. Glossary expansion still applies to keyword search.
+  NumPy is only imported when the model loads, so ingest, search, the review workflow and export all run without it;
+  skip `python -m app.embed` on such machines.
 - `python -m tests.eval_paraphrase` scores each mode on `tests/paraphrase_eval.json`: 10 tuning questions plus 8
   held-out questions that were frozen before the glossary was written (`--no-glossary` to compare). Hybrid: correct
   passage in the top 5 for 10/10 tuning and 7/8 held-out questions. Both sets were written by the same author, so
